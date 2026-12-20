@@ -1,0 +1,112 @@
+BLADES AND ROSES READY TO RAID (BNR RTR) - HƯỚNG DẪN NHANH
+
+Mở addon: bấm icon kiếm và hoa hồng ở minimap, hoặc gõ /rtr
+  Số đỏ trên icon: số thư mời raid đang chờ bạn trả lời (rê chuột vào icon để xem các raid).
+Đổi ngôn ngữ: nút EN / VI trên cửa sổ, hoặc /rtr vi  /rtr en
+Phiên bản đang dùng hiện trên thanh tiêu đề, bên trái nút EN / VI ("(mới: x.y.z)" màu cam khi guild có bản mới hơn:
+  cập nhật trong app CurseForge).
+Trạng thái tải ở bên trái số phiên bản: "Đang tải dữ liệu" (mũi tên vàng xoay) khi vừa vào game, rồi "Đã cập nhật"
+  (dấu tick xanh). Bấm vào để tải lại (cách nhau ít nhất 30 giây). Thư mời chờ tải xong mới hiện.
+Sau khi đăng nhập (mỗi 12 tiếng một lần) một bảng nhỏ các raid sắp tới tự mở.
+  Tắt / bật: ô tick ở cuối danh sách raid.
+
+THÀNH VIÊN
+1. Chọn raid ở danh sách bên trái.
+2. Chọn spec ở tab Mainspec: mỗi icon tròn là một spec của class bạn, ô nhỏ ở góc là vai trò
+   (vd Druid: DPS (Balance), DPS (Feral Combat), Tank (Feral Combat), Heal (Restoration)). Spec theo talent đang dùng
+   được chọn sẵn. Tick ô Offspec để chọn thêm spec phụ (không trùng với Mainspec; chỉ để mọi người xem, team tính
+   theo Mainspec).
+   Ghi chú nếu cần, bấm "Đăng ký". Đăng ký thêm một raid cùng loại trong tuần (mỗi tuần 1 lockout) hoặc trùng giờ
+   với raid khác: addon hỏi trước và nêu raid kia. Đã đăng ký thì không đổi Mainspec / Offspec được (hủy rồi đăng ký lại;
+   đăng ký lại sẽ về "Đã đăng ký", leader phải hỏi xác nhận lại).
+   Đồ của bạn (iLvl, GearScore - cùng cách tính với addon GearScore Forever) được gửi tự động.
+   Đã đăng ký rồi vẫn đổi được: nút "Đổi spec" cạnh "Hủy đăng ký" mở lại bảng chọn, sửa spec / vai trò / Offspec /
+   ghi chú rồi bấm "Lưu" (chỗ của bạn giữ nguyên: dự bị, đã xác nhận, câu trả lời). Raid bắt đầu rồi, hoặc đang được
+   xếp vào team, thì không đổi được (nhờ leader chuyển về cột Đã xác nhận trước).
+3. Leader / officer mời bạn: một lá thư "Lời mời tham gia raid" hiện lên, kèm tiếng lật trang và chuông.
+   Bấm ✓ Có / ✗ Không (thư hỏi lại "Bạn không tham gia được?": Từ chối / Quay lại) / Trả lời sau.
+   Nhiều thư thì hiện lần lượt, góc phải trên có số 1/3.
+   Trả lời sau (hoặc Esc): thư thu nhỏ về góc màn hình (mặc định bên trái, trên khung chat). Rê chuột để xem
+   raid đang chờ, bấm để mở lại thư, kéo để đổi chỗ. Chơi 6 tiếng chưa trả lời thì thư nhỏ rung và kêu chuông.
+   Chưa trả lời thì câu hỏi cứ chờ (leader thấy "Chờ xác nhận"), không bao giờ tự tính là Không.
+   Vào combat: thư và các cửa sổ của addon tự thu / tự đóng, không chiếm phím nào.
+   Đang combat, trong dungeon / raid / battleground / arena: không có bảng hay chuông nào bật lên;
+   mọi thông báo đợi tới khi bạn ra ngoài. Câu hỏi chưa kịp thấy vẫn trả lời được tới giờ raid.
+   Raid đang chờ bạn trả lời có dấu ! đỏ nhấp nháy ở danh sách bên trái.
+4. 30 phút trước giờ raid: thông báo, chuông và cảnh báo giữa màn hình.
+5. Muốn thôi: "Hủy đăng ký" (tên bạn vẫn nằm cuối danh sách với trạng thái Đã hủy).
+   Bị leader từ chối: trang raid hiện "Bạn đã bị <tên> từ chối" kèm lời nhắn (nếu có); raid đó không đăng ký lại được.
+6. Raid đã bắt đầu vẫn được giữ tới reset tuần (realm US: 22:00 tối thứ Ba giờ VN), nằm dưới thanh
+   "Đã bắt đầu - giữ tới reset tuần"; mũi tên bên phải thanh thu gọn / mở ra phần này. Qua reset thì tự xóa.
+   Thẻ raid: tên raid / ngày giờ và đếm ngược (xanh lá) / leader và số người trong team (vd 17/20).
+   Rê chuột vào thẻ raid hoặc tên raid: tên đầy đủ, thứ ngày giờ ("Thứ Năm 17 Dec, 20:00"), số người đăng ký
+   và người tạo raid ("Tạo bởi: ...").
+   Trong danh sách đăng ký, dòng tên của bạn có nền vàng nhạt và vạch vàng bên trái: dễ tìm mình.
+7. Cần ở trong guild: không có guild thì bảng trống. Mỗi guild có lịch raid riêng.
+
+OFFICER / LEADER
+- Guild Master, Officer: tạo, sửa, hủy mọi raid, chọn leader bất kỳ, chia team mọi raid.
+- Rank có chữ "Leader" (Raid Leader): tạo raid và tự làm leader (không đổi được leader);
+  chỉ sửa / hủy / chia team raid của chính mình.
+- "Tạo raid": chọn raid, leader (gõ tên để tìm; ô trống thì người rank Raid Leader hiện đầu,
+  cuối tên có chữ GM / Officer / Raid Leader), ngày (lịch), giờ, GS tối thiểu, ghi chú.
+  Leader phải cài addon BNR RTR (có dấu X đỏ nếu chưa). Ô leader trống thì không lưu được.
+  Mỗi team theo sĩ số raid (Barrow Deeps 10, Hyjal Summit 20, Onyxia 40).
+  (Tạm tắt từ 1.1.10, chỉ còn trong bản beta; raid nhiều team đã có vẫn hiện và sửa được như cũ.)
+  Officer chọn "Số team" 2-5 để nhiều team cùng chạy một raid, cùng giờ, mỗi team một leader:
+  mọi người đăng ký một lần, officer chia team; mỗi leader hỏi xác nhận, dùng dự bị và
+  kéo người vào team của mình (không đụng được team khác), mời team mình vào nhóm.
+  Vương miện: trên thẻ raid và trên tab team mà bạn đang lead.
+  Leader luôn có sẵn trong team (đã xác nhận), không bị đưa ra và không hủy được;
+  muốn thôi thì nhờ officer chọn leader khác. Raid 1 team: leader (kể cả rank Member) chia team được.
+- Sửa raid: cây bút ngay sau tên raid. Ô Tên (40 chữ) và Ghi chú (120 chữ) có số đếm "15/40".
+- "Đánh tiếp" (nút xanh ngọc cạnh "Hủy raid", khi raid đã bắt đầu): tạo ngày đánh tiếp cùng lockout, cùng raid,
+  leader, team, GS và ghi chú, tên thêm "(đánh tiếp)", mặc định ngày mai cùng giờ. Tick "Mời lại tất cả người đã trong team" (có sẵn)
+  và "Mời cả người dự bị và người đã xác nhận": họ được đăng ký lại và nhận thư, bấm Có là về đúng chỗ cũ.
+  Ngày sau reset tuần chỉ cảnh báo. Các ngày nối nhau thành một thẻ ("Ngày 2/3"); dòng ngày giờ dưới tên raid
+  là ô chọn ngày (ngày trước ở trên, đỏ khi đã qua; ngày sau ở dưới; ngày đang tới màu xanh lá).
+  GM/Officer (không phải leader của raid) bấm "Đánh tiếp": luôn hiện "Hãy để Leader của raid này là X bấm", chọn
+  "Vẫn chọn" hoặc "Hủy" (tránh 2 người cùng bấm tạo 2 raid giống nhau). Leader bấm thì vào thẳng.
+  Ngày đã đánh và đã có ngày tiếp thì không sửa / hủy / đánh tiếp được. Hủy ngày mới nhất = hủy cả chuỗi
+  (bảng hỏi "Hủy cả chuỗi"; Lịch sử vẫn giữ các ngày đã đánh).
+- "Gửi thư mời" (dưới danh sách đăng ký, raid chưa bắt đầu): mời người chưa đăng ký. Bấm vào ô hoặc mũi tên nhỏ để
+  mở danh sách thành viên có cài BNR RTR (cả người offline; màu class, icon spec, GS; dấu cảnh báo khi họ có raid
+  khác), lăn chuột để cuộn, bấm ra ngoài để đóng. Chọn tên rồi "Gửi thư": họ được đăng ký với vai trò đã biết
+  và nhận thư "<tên> mời bạn, vai trò ...". Có = vào Đã xác nhận (như nút +). Không = coi như chưa có gì,
+  họ biến khỏi danh sách và không mời lại được raid đó (vẫn tự đăng ký được). Nút - trước khi họ trả lời: rút lại.
+- Danh sách đăng ký: nút + "Hỏi xác nhận" (người đó bấm Có / Không), nút - để rút lại.
+  Kính lúp hoặc bấm đúp vào tên để xem đồ. Chuột phải: Mời vào nhóm, Nhắn tin, và gỡ khỏi danh sách:
+  người Đã đăng ký -> "Từ chối" (ghi lời nhắn nếu muốn; họ không đăng ký lại được),
+  người Đã hủy / Từ chối -> "Xóa khỏi danh sách".
+  Dấu cảnh báo kèm số cạnh tên: người đó còn đăng ký raid này ở chỗ khác trong tuần, hoặc một raid trùng giờ;
+  rê chuột vào để xem raid nào, của leader nào, trạng thái gì.
+- Rê chuột vào tên (officer / leader): boss của raid đó người này đã giết trong tuần, vd "Barrow Deeps 1/8: Chillhowl";
+  dòng đỏ = boss họ đã giết mà leader team chưa giết. Qua reset tuần tự xóa.
+- Bảng xem đồ tự hỏi đồ mới; dòng dưới cùng cho biết addon của người đó có trả lời không.
+- Bảng xem đồ có 3 tab: Đồ / Spec chính / Spec phụ. Tab spec hiện ba cây talent và số điểm.
+  Spec chưa dùng tới được lưu từ lần cuối người đó bật nó: đổi sang spec đó một lần là có.
+  Cột Spec trong danh sách đăng ký tự đổi theo cây talent bạn đang dùng.
+  Người offline hiện mờ, dấu tick xanh = đang trong nhóm của bạn.
+- "Chia team": chỉ hiện người đã bấm Có.
+  Cột trái: tab Đã xác nhận / Dự bị. Cột phải: tab từng team.
+  Kéo tên thả vào cột hoặc lên tab. Team đầy thì báo lỗi.
+  Ghế cam cuối tên (tab Đã xác nhận): đưa vào Dự bị; ghế có dấu X (tab Dự bị): đưa về lại.
+  "Tự chia": chọn số Tank / Healer / DPS mỗi team, chia đều GearScore giữa các team,
+  bỏ qua người offline. "Xóa": các team về lại Đã xác nhận.
+  "Mời tất cả": ai đang ở trong nhóm được đưa vào team (đã xác nhận; người ngoài guild có dấu cảnh báo),
+  rồi mời những người còn lại của team. "Trao lead": cho leader làm trưởng nhóm.
+  Chuột phải vào tên: vào team / dự bị / về Đã xác nhận / mời vào nhóm / nhắn tin / xem đồ.
+
+LỊCH SỬ
+- Addon của leader (mỗi team một leader) ghi lại ai có mặt trong nhóm raid. 4 tiếng sau giờ bắt đầu, raid vào "Lịch sử":
+  ai có mặt, ai vắng, ai vào thay, người tạo, người hủy raid.
+- Officer / leader bấm vào một dòng để sửa có mặt / vắng.
+- GM/Officer: chuột phải vào một raid trong Lịch sử, chọn "Xóa khỏi lịch sử" (hỏi lại trước khi xóa). Xóa cho cả guild,
+  không khôi phục được; raid đã xóa không tính vào tỉ lệ có mặt. Người còn dùng bản cũ vẫn thấy cho tới khi cập nhật.
+- Lịch sử giữ 60 ngày (tỉ lệ có mặt cũng tính trong 60 ngày). Raid có thẻ tự xóa sau reset tuần có ghi chú "Tự xóa sau reset".
+
+KHI CÓ TRỤC TRẶC
+- Đăng ký mà guild không thấy: cập nhật bản mới nhất, thoát game hẳn (không chỉ /reload) rồi vào lại,
+  hủy đăng ký rồi đăng ký lại.
+- Sau khi đăng nhập, addon cần 1-2 phút để lấy đủ dữ liệu từ guild: lúc đó trạng thái có thể chưa đúng, đợi chút.
+- /rtr sync: lấy lại lịch raid mới nhất từ guild.  /rtr net: xem addon đã gửi bao nhiêu tin, có bị game hãm không.

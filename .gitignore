@@ -1,0 +1,8 @@
+# builds and personal data: never on GitHub
+*.zip
+out/
+SavedVariables/
+WTF/
+*.bak
+Thumbs.db
+.DS_Store

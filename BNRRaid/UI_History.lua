@@ -1,0 +1,307 @@
+local _, BNR = ...
+
+-- History pages (right side of the main window):
+--   list of past raids (newest first): picture, name, day, leader, how many of the team came
+--   one raid: everyone of the team and anyone who joined, came / didn't come / unknown, minutes in the group.
+--   Officers and the raid's leader click "came / didn't come" to fix it.
+
+local Style = BNR.Style
+local UI = BNR.UI
+
+local ROW_H = 44
+local LINE_H = 22
+
+local function T(text)
+    return BNR.T(text)
+end
+
+---------------------------------------------------------------------------
+-- The list
+---------------------------------------------------------------------------
+local function newRaidRow(parent)
+    local row = CreateFrame("Button", nil, parent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    row:SetSize(524, ROW_H - 4)
+    if row.SetBackdrop then
+        row:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 10,
+                          insets = { left = 2, right = 2, top = 2, bottom = 2 } })
+        row:SetBackdropColor(0.08, 0.06, 0.04, 0.75)
+        row:SetBackdropBorderColor(0.55, 0.42, 0.24, 0.9)
+    end
+    row.icon = row:CreateTexture(nil, "ARTWORK")
+    row.icon:SetSize(30, 30)
+    row.icon:SetPoint("LEFT", 6, 0)
+    row.title = BNR:newText(row, "GameFontNormal")
+    row.title:SetPoint("TOPLEFT", row.icon, "TOPRIGHT", 8, 0)
+    row.sub = BNR:newText(row, "GameFontHighlightSmall")
+    row.sub:SetPoint("BOTTOMLEFT", row.icon, "BOTTOMRIGHT", 8, 0)
+    row.count = BNR:newText(row, "GameFontHighlight")
+    row.count:SetPoint("TOPRIGHT", -12, -6) -- on the title's line, clear of the line under it
+    row.count:SetJustifyH("RIGHT")
+    row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+    row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    row:SetScript("OnClick", function(self, button)
+        if not self.entry then
+            return
+        end
+        if button == "RightButton" then
+            -- a small menu: "Delete from the history" (GM / officers), asked again before it goes
+            if BNR:canDeleteHistory(self.entry) then
+                BNR:hideTip()
+                local entry = self.entry
+                local title = entry.title or BNR:raidInfo(entry.raid).name
+                UI:showMenu({ name = title }, {
+                    { "|cffff6050" .. T("Delete from the history") .. "|r", function()
+                        BNR:popup("BNRRAID_DELETE_HISTORY", "Delete |cffffd040%s|r (%s) from the history?\nIt goes for the whole guild and can't be undone.",
+                            "Delete", "Cancel", nil, title, BNR:dayText(entry.time or 0), entry.id)
+                    end },
+                }, self)
+            end
+            return
+        end
+        UI:openPage("historyDetail", self.entry.id)
+    end)
+    row:SetScript("OnEnter", function(self)
+        if self.entry and BNR:canDeleteHistory(self.entry) then
+            BNR:showTip(self, "ANCHOR_RIGHT", nil, { { T("Click: who came"), 0.6, 0.6, 0.6 }, { T("Right-click: more"), 0.6, 0.6, 0.6 } })
+        end
+    end)
+    row:SetScript("OnLeave", function()
+        BNR:hideTip()
+    end)
+    return row
+end
+
+function UI:buildHistoryPage()
+    local page = CreateFrame("Frame", nil, self.main.pageHost)
+    self:pageHeader(page, "Raid history")
+    page.info = BNR:newText(page, "GameFontHighlightSmall")
+    page.info:SetPoint("TOPLEFT", 2, -40)
+    page.info:SetPoint("RIGHT", 0, 0)
+    page.info:SetJustifyH("LEFT")
+    page.info:SetTextColor(0.85, 0.82, 0.7)
+    page.info:SetText("The leader's addon notes who is in the raid group while the raid runs. 4 hours after the start the raid shows up here.")
+    local list = Style:inset(page)
+    list:SetPoint("TOPLEFT", 0, -70)
+    list:SetPoint("BOTTOMRIGHT", 0, 0)
+    page.scroll, page.content = Style:scrollList(list, 528)
+    page.scroll:SetPoint("TOPLEFT", 4, -4)
+    page.scroll:SetPoint("BOTTOMRIGHT", -22, 4)
+    page.rows = {}
+    page.empty = BNR:newText(list, "GameFontDisable")
+    page.empty:SetPoint("TOP", 0, -24)
+    return page
+end
+
+function UI:showHistory()
+    local page = self.pages.history
+    if not page then
+        return
+    end
+    local list = BNR:historyList()
+    for index, entry in ipairs(list) do
+        local row = page.rows[index] or newRaidRow(page.content)
+        page.rows[index] = row
+        row:ClearAllPoints()
+        row:SetPoint("TOPLEFT", 0, -(index - 1) * ROW_H)
+        row.entry = entry
+        BNR:setRaidIcon(row.icon, entry.raid)
+        row.title:SetText((entry.title or BNR:raidInfo(entry.raid).name)
+            .. (entry.autoRemoved and ("   |cffff9933" .. T("Removed at the weekly reset") .. "|r") or ""))
+        row.sub:SetText(("%s %s   %s %s   %s %s"):format(BNR:dayText(entry.time or 0), BNR:clockText(entry.time or 0),
+            T("Made by:"), entry.host or "-", T("Leader:"), entry.leader or "-"))
+        local planned, came, unknown = BNR:historyCounts(entry)
+        if entry.cancelledBy then
+            row.count:SetText("|cffff4040" .. T("Cancelled by %s"):format(entry.cancelledBy) .. "|r")
+        else
+            row.count:SetText(unknown and ("|cff909090" .. T("not tracked") .. "|r") or T("%d came"):format(came) .. ("  |cffb0b0b0(%s %d)|r"):format(T("team"), planned))
+        end
+        row:Show()
+    end
+    for index = #list + 1, #page.rows do
+        page.rows[index]:Hide()
+    end
+    page.scroll:SetContentHeight(#list * ROW_H)
+    page.empty:SetText(#list == 0 and T("No raids in the history yet.") or "")
+end
+
+StaticPopupDialogs.BNRRAID_DELETE_HISTORY = {
+    text = "", button1 = "Delete", button2 = "Cancel",
+    OnAccept = function(_, id)
+        local entry = BNR:historyStore()[id or ""]
+        if entry and BNR:deleteHistory(entry) then
+            BNR:print(BNR.T("%s was deleted from the history."):format(entry.title or "?"))
+        end
+    end,
+    timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+}
+
+---------------------------------------------------------------------------
+-- One raid
+---------------------------------------------------------------------------
+local function newLine(parent)
+    local line = CreateFrame("Button", nil, parent)
+    line:SetSize(524, LINE_H)
+    line.stripe = line:CreateTexture(nil, "BACKGROUND")
+    line.stripe:SetAllPoints()
+    line.stripe:SetColorTexture(1, 1, 1, 0.04)
+    line.role = line:CreateTexture(nil, "ARTWORK")
+    line.role:SetSize(16, 16)
+    line.role:SetPoint("LEFT", 4, 0)
+    line.name = BNR:newText(line, "GameFontHighlightSmall")
+    line.name:SetPoint("LEFT", 26, 0)
+    line.name:SetWidth(170)
+    line.name:SetJustifyH("LEFT")
+    line.kind = BNR:newText(line, "GameFontHighlightSmall")
+    line.kind:SetPoint("LEFT", 200, 0)
+    line.kind:SetWidth(110)
+    line.kind:SetJustifyH("LEFT")
+    line.minutes = BNR:newText(line, "GameFontHighlightSmall")
+    line.minutes:SetPoint("LEFT", 310, 0)
+    line.minutes:SetWidth(70)
+    line.minutes:SetJustifyH("RIGHT")
+    line.state = BNR:newText(line, "GameFontHighlightSmall")
+    line.state:SetPoint("LEFT", 400, 0)
+    line.state:SetWidth(110)
+    line.state:SetJustifyH("LEFT")
+    line:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+    line:SetScript("OnClick", function(self)
+        local entry = UI.historyEntry
+        if entry and self.key and BNR:canEditHistory(entry) and not entry.cancelledBy then
+            BNR:toggleAttended(entry, self.key)
+        end
+    end)
+    line:SetScript("OnEnter", function(self)
+        local entry = UI.historyEntry
+        local member = entry and entry.members[self.key or ""]
+        if not member then
+            return
+        end
+        local came, total = BNR:attendanceOf(member.name)
+        local lines = { { T("Came to %d of %d raids (last 60 days)"):format(came, total), 1, 1, 1 } }
+        if BNR:canEditHistory(entry) then
+            table.insert(lines, { T("Click: came / didn't come"), 0.6, 0.6, 0.6 })
+        end
+        BNR:showTip(self, "ANCHOR_RIGHT", member.name, lines)
+    end)
+    line:SetScript("OnLeave", function()
+        BNR:hideTip()
+    end)
+    return line
+end
+
+function UI:buildHistoryDetailPage()
+    local page = CreateFrame("Frame", nil, self.main.pageHost)
+    self:pageHeader(page, "Raid history")
+    page.icon = page:CreateTexture(nil, "ARTWORK")
+    page.icon:SetSize(36, 36)
+    page.icon:SetPoint("TOPLEFT", 2, -38)
+    page.info = BNR:newText(page, "GameFontHighlight")
+    page.info:SetPoint("TOPLEFT", page.icon, "TOPRIGHT", 10, -2)
+    page.info:SetPoint("RIGHT", 0, 0)
+    page.info:SetJustifyH("LEFT")
+    page.summary = BNR:newText(page, "GameFontHighlightSmall")
+    page.summary:SetPoint("TOPLEFT", page.info, "BOTTOMLEFT", 0, -4)
+    page.summary:SetPoint("RIGHT", 0, 0)
+    page.summary:SetJustifyH("LEFT")
+
+    local header = CreateFrame("Frame", nil, page)
+    header:SetPoint("TOPLEFT", 0, -84)
+    header:SetSize(524, 16)
+    for _, column in ipairs({ { "Name", 26, 170, "LEFT" }, { "In the team?", 200, 110, "LEFT" }, { "Minutes", 310, 70, "RIGHT" }, { "Came?", 400, 110, "LEFT" } }) do
+        local text = BNR:newText(header, "GameFontNormalSmall")
+        text:SetPoint("LEFT", column[2], 0)
+        text:SetWidth(column[3])
+        text:SetJustifyH(column[4])
+        text:SetText(column[1])
+    end
+    local list = Style:inset(page)
+    list:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -2)
+    list:SetPoint("BOTTOMRIGHT", 0, 18)
+    page.scroll, page.content = Style:scrollList(list, 528)
+    page.scroll:SetPoint("TOPLEFT", 4, -4)
+    page.scroll:SetPoint("BOTTOMRIGHT", -22, 4)
+    page.lines = {}
+    page.hint = BNR:newText(page, "GameFontDisableSmall")
+    page.hint:SetPoint("BOTTOMLEFT", 2, 2)
+    return page
+end
+
+local function stateText(member, cancelled)
+    if cancelled then
+        return "|cff909090-|r"
+    elseif member.attended == nil then
+        return "|cff909090" .. T("Unknown") .. "|r"
+    elseif member.attended then
+        return "|cff40ff40" .. T("Came") .. "|r"
+    end
+    return "|cffff4040" .. T("Didn't come") .. "|r"
+end
+
+function UI:showHistoryDetail(id)
+    local page = self.pages.historyDetail
+    local entry = BNR:historyStore()[id or ""]
+    if entry and entry.deleted then
+        entry = nil -- taken out of the history meanwhile
+    end
+    self.historyEntry = entry
+    if not page or not entry then
+        return
+    end
+    BNR:setRaidIcon(page.icon, entry.raid)
+    page.heading:SetText(entry.title or BNR:raidInfo(entry.raid).name)
+    page.info:SetText(("%s %s   %s %s   %s %s"):format(BNR:dayText(entry.time or 0), BNR:clockText(entry.time or 0),
+        T("Made by:"), entry.host or "-", T("Leader:"), entry.leader or "-")
+        .. (entry.autoRemoved and ("   |cffff9933" .. T("Removed at the weekly reset") .. "|r") or ""))
+    local planned, came, unknown = BNR:historyCounts(entry)
+    if entry.cancelledBy then
+        page.summary:SetText("|cffff4040" .. T("Cancelled by %s"):format(entry.cancelledBy) .. "|r"
+            .. (entry.cancelledAt and ("  |cffb0b0b0(" .. BNR:dayText(entry.cancelledAt) .. " " .. BNR:clockText(entry.cancelledAt) .. ")|r") or "")
+            .. "   " .. T("%d were in the team"):format(planned))
+    else
+        page.summary:SetText(unknown and T("Nobody tracked this raid's group (the leader wasn't online).")
+            or T("%d came, %d in the team"):format(came, planned))
+    end
+
+    local list = {}
+    for key, member in pairs(entry.members) do
+        member.key = key
+        table.insert(list, member)
+    end
+    table.sort(list, function(a, b)
+        if (a.attended == true) ~= (b.attended == true) then
+            return a.attended == true
+        end
+        if a.planned ~= b.planned then
+            return a.planned
+        end
+        return (a.name or "") < (b.name or "")
+    end)
+    for index, member in ipairs(list) do
+        local line = page.lines[index] or newLine(page.content)
+        page.lines[index] = line
+        line:ClearAllPoints()
+        line:SetPoint("TOPLEFT", 0, -(index - 1) * LINE_H)
+        line.key = member.key
+        line.stripe:SetShown(index % 2 == 0)
+        Style:setRoleIcon(line.role, member.role or "DAMAGER")
+        line.name:SetText(BNR:colorName(member.name, member.class))
+        line.kind:SetText(member.planned and T("Team") or ("|cffb0b0b0" .. T("Joined") .. "|r"))
+        line.minutes:SetText(member.minutes and member.minutes > 0 and member.minutes or "-")
+        line.state:SetText(stateText(member, entry.cancelledBy ~= nil))
+        line:Show()
+    end
+    for index = #list + 1, #page.lines do
+        page.lines[index]:Hide()
+    end
+    page.scroll:SetContentHeight(#list * LINE_H)
+    page.hint:SetText(BNR:canEditHistory(entry) and not entry.cancelledBy and T("Click a line to switch came / didn't come.") or "")
+end
+
+BNR:onRefresh(function()
+    local top = UI.pageStack and UI.pageStack[#UI.pageStack]
+    if top and top.name == "history" and UI.pages.history and UI.pages.history:IsShown() then
+        UI:showHistory()
+    elseif top and top.name == "historyDetail" and UI.pages.historyDetail and UI.pages.historyDetail:IsShown() then
+        UI:showHistoryDetail(top.arg)
+    end
+end)

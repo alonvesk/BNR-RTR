@@ -1,0 +1,480 @@
+local _, BNR = ...
+
+-- Raid history and who really came.
+-- While a raid runs (30 minutes before its start until 4 hours after), the raid leader's addon looks at the
+-- raid group once a minute. Whoever is in it for 5 minutes or more after the start counts as there.
+-- 4 hours after the start the leader's addon writes the raid into the history and sends it to the guild:
+-- everyone of the team (came / didn't come) and anyone else who joined the group.
+--   history[id] = { id, t, raid, title, time, leader, members = { [nameKey] = { name, class, role, planned, attended, minutes } } }
+--   attended: true / false, or nil when nobody tracked the group (the leader wasn't online)
+
+local WINDOW_BEFORE = 30 * 60
+local WINDOW_AFTER = 4 * 3600
+local MIN_MINUTES = 5 -- minutes seen in the group (counted out of combat, once a minute)
+local KEEP_DAYS = 60 -- the guild looks at who stays with it: two months
+
+local function nextStamp(old)
+    return math.max((old or 0) + 1, BNR:now())
+end
+
+---------------------------------------------------------------------------
+-- Watching the raid group (leader only)
+---------------------------------------------------------------------------
+function BNR:trackRaids()
+    if self.testMode then
+        return
+    end
+    local now = self:now()
+    local me = self:me()
+    for _, event in pairs(self.db.events) do
+        local myTeam = self:leaderTeam(event, me)
+        if event.status ~= "deleted" and myTeam
+            and now >= event.time - WINDOW_BEFORE and now <= event.time + WINDOW_AFTER then
+            local id = self:historyID(event, myTeam)
+            local track = self.db.tracking[id] or { seen = {} }
+            self.db.tracking[id] = track
+            track.watched = true
+            -- out of combat only: in combat the game may hide unit names from addons
+            local inCombat = InCombatLockdown and InCombatLockdown()
+            if IsInRaid() and now >= event.time and not inCombat then
+                for index = 1, GetNumGroupMembers() do
+                    local unit = "raid" .. index
+                    local ok, name = pcall(self.unitFullName, self, unit)
+                    if ok and name and issecretvalue and issecretvalue(name) then
+                        name = nil
+                    end
+                    if name then
+                        local key = name:lower()
+                        local _, _, class = pcall(UnitClass, unit)
+                        local seen = track.seen[key] or { name = name, class = class, minutes = 0 }
+                        seen.minutes = seen.minutes + 1
+                        track.seen[key] = seen
+                    end
+                end
+            end
+        end
+    end
+    self:finishRaids()
+end
+
+-- one history entry per team: the raid's id, and "#2".. for the other teams of a raid of several teams
+function BNR:historyID(event, team)
+    if not team or team == 1 or self:teamCount(event) == 1 then
+        return event.id
+    end
+    return event.id .. "#" .. team
+end
+
+-- Raids that ended (4 hours after the start) go into the history: done by each team's leader's addon
+function BNR:finishRaids()
+    local now = self:now()
+    local me = self:me()
+    for _, event in pairs(self.db.events) do
+        local myTeam = self:leaderTeam(event, me)
+        if event.status ~= "deleted" and (event.time or 0) > 0 and now > event.time + WINDOW_AFTER
+            and myTeam and not self.db.history[self:historyID(event, myTeam)] then
+            self:writeHistory(event, false, myTeam)
+        end
+    end
+end
+
+-- cancelled: the raid was called off (by event.cancelledBy); its teams go in without came / didn't come.
+-- team: the team this entry is for (a raid of several teams gets one entry per team); nil = every team
+function BNR:writeHistory(event, cancelled, team)
+    local id = self:historyID(event, team)
+    local track = not cancelled and self.db.tracking[id] or nil
+    local several = self:teamCount(event) > 1
+    local entry = { id = id, t = self:now(), raid = event.raid,
+        title = (several and team) and BNR.T("%s - Team %d"):format(event.title, team) or event.title, time = event.time,
+        leader = self:leaderOf(event, team or 1), host = event.host, members = {},
+        cancelledBy = cancelled and (event.cancelledBy or self:me()) or nil, cancelledAt = cancelled and self:now() or nil }
+    -- the team: came or not
+    for key, signup in pairs(event.signups or {}) do
+        local inTeam = self:teamOf(event, signup.name)
+        if (team and inTeam == team or (not team and self:isTeam(event, inTeam))) and self:stateOf(event, signup) ~= "declined" then
+            local seen = track and track.seen[key]
+            local attended = nil -- unknown: nobody watched the group
+            if track and track.watched then
+                attended = seen ~= nil and seen.minutes >= MIN_MINUTES
+            end
+            entry.members[key] = { name = signup.name, class = signup.class, role = signup.role, planned = true,
+                attended = attended, minutes = seen and seen.minutes or 0 }
+        end
+    end
+    -- anyone else who was in the group long enough (a member came instead of someone)
+    if track then
+        for key, seen in pairs(track.seen) do
+            if not entry.members[key] and seen.minutes >= MIN_MINUTES then
+                local signup = event.signups and event.signups[key]
+                entry.members[key] = { name = seen.name, class = seen.class, role = signup and signup.role or nil,
+                    planned = false, attended = true, minutes = seen.minutes }
+            end
+        end
+    end
+    if self.testMode then
+        self.testHistory = self.testHistory or {}
+        self.testHistory[id] = entry
+        return entry
+    end
+    self.db.history[id] = entry
+    self.db.tracking[id] = nil
+    self:sendHistory(entry)
+    self:refreshAll()
+    return entry
+end
+
+-- Officers / the leader: fix who was there
+function BNR:toggleAttended(entry, key)
+    local member = entry.members[key]
+    if not member then
+        return
+    end
+    member.attended = not member.attended
+    entry.t = nextStamp(entry.t)
+    if not self.testMode then
+        self:sendHistory(entry)
+    end
+    self:refreshAll()
+end
+
+function BNR:canEditHistory(entry)
+    return entry and (self:amOfficer() or self:sameName(entry.leader, self:me())) or false
+end
+
+-- GM / officers: take a raid out of the history, for the whole guild (test raids made by mistake...).
+-- What stays is a small mark { id, t, time, deleted, deletedBy } so a copy sent again later (by an
+-- older version, or someone who was offline) is turned away; it goes with the rest after 60 days.
+function BNR:canDeleteHistory(entry)
+    return entry ~= nil and not entry.deleted and self:amOfficer()
+end
+
+function BNR:deleteHistory(entry)
+    if not self:canDeleteHistory(entry) then
+        return false
+    end
+    if self.testMode then
+        (self.testHistory or {})[entry.id] = nil
+        self:refreshAll()
+        return true
+    end
+    local mark = { id = entry.id, t = nextStamp(entry.t), time = entry.time, deleted = true, deletedBy = self:me(), members = {} }
+    self.db.history[entry.id] = mark
+    self.historyWanted[entry.id] = nil
+    self:send("HD", self:packGone({ mark }))
+    self:refreshAll()
+    return true
+end
+
+-- "id:t:time:by,id:t:time:by"
+function BNR:packGone(list)
+    local parts = {}
+    for _, mark in ipairs(list) do
+        table.insert(parts, ("%s:%d:%d:%s"):format(mark.id, mark.t or 0, mark.time or 0, mark.deletedBy or ""))
+    end
+    return table.concat(parts, ",")
+end
+
+function BNR:goneList()
+    local list = {}
+    for _, entry in pairs(self.db.history) do
+        if entry.deleted then
+            table.insert(list, entry)
+        end
+    end
+    table.sort(list, function(a, b) return (a.time or 0) > (b.time or 0) end)
+    return list
+end
+
+-- newest first
+function BNR:historyList()
+    local list = {}
+    for _, entry in pairs(self:historyStore()) do
+        if not entry.deleted then
+            table.insert(list, entry)
+        end
+    end
+    table.sort(list, function(a, b) return (a.time or 0) > (b.time or 0) end)
+    return list
+end
+
+function BNR:historyStore()
+    if self.testMode then
+        return self.testHistory or {}
+    end
+    return self.db.history
+end
+
+function BNR:historyCounts(entry)
+    local planned, came, unknown = 0, 0, false
+    for _, member in pairs(entry.members) do
+        if member.planned then
+            planned = planned + 1
+        end
+        if member.attended then
+            came = came + 1
+        elseif member.attended == nil then
+            unknown = true
+        end
+    end
+    return planned, came, unknown
+end
+
+-- How often someone came when they were in the team (last 60 days: as long as the history is kept): came, of how many
+function BNR:attendanceOf(name)
+    local key = self:nameKey(name)
+    local since = self:now() - KEEP_DAYS * 86400
+    local came, total = 0, 0
+    for _, entry in pairs(self:historyStore()) do
+        local member = key and not entry.deleted and entry.members[key]
+        if member and (entry.time or 0) >= since and member.attended ~= nil and (member.planned or member.attended) then
+            total = total + 1
+            if member.attended then
+                came = came + 1
+            end
+        end
+    end
+    return came, total
+end
+
+function BNR:pruneHistory()
+    local cutoff = self:now() - KEEP_DAYS * 86400
+    for id, entry in pairs(self.db.history) do
+        if (entry.time or 0) < cutoff then
+            self.db.history[id] = nil
+        end
+    end
+end
+
+---------------------------------------------------------------------------
+-- Sending / receiving
+--   AH id t raid time leader host cancelledBy cancelledAt title      the raid
+--   AN id t name/class/role/planned/attended/minutes;... its members (several messages)
+--   HAVE id,id,...                                       "I have these" (after login)
+---------------------------------------------------------------------------
+local function packMember(member)
+    local attended = member.attended == nil and "-" or (member.attended and "1" or "0")
+    return table.concat({ member.name, member.class or "", member.role or "", member.planned and "1" or "0", attended, member.minutes or 0 }, "/")
+end
+
+function BNR:sendHistory(entry)
+    self:send("AH", entry.id, entry.t, entry.raid or "", entry.time or 0, entry.leader or "", entry.host or "",
+        entry.cancelledBy or "", entry.cancelledAt or 0, entry.title or "", entry.autoRemoved and "1" or "")
+    local chunk = {}
+    local length = 0
+    local function flush()
+        if #chunk > 0 then
+            self:send("AN", entry.id, entry.t, table.concat(chunk, ";"))
+            chunk, length = {}, 0
+        end
+    end
+    for _, member in pairs(entry.members) do
+        local packed = packMember(member)
+        if length + #packed + 1 > 200 then
+            flush()
+        end
+        table.insert(chunk, packed)
+        length = length + #packed + 1
+    end
+    flush()
+end
+
+BNR.comm.AH = function(sender, id, t, raid, time, leader, host, cancelledBy, cancelledAt, title, autoRemoved)
+    t = tonumber(t) or 0
+    leader = BNR:normalizeName(leader)
+    if not id or id == "" then
+        return
+    end
+    local entry = BNR.db.history[id]
+    if entry and entry.deleted then
+        BNR.historyWanted[id] = nil
+        return -- taken out of the history by an officer: never comes back
+    end
+    if entry and autoRemoved == "1" then
+        entry.autoRemoved = true -- the raid's card went away at the weekly reset
+    end
+    if entry and (entry.t or 0) >= t then
+        if (entry.t or 0) == t then
+            BNR.historyWanted[id] = nil -- (someone else is sending this very one)
+        end
+        return
+    end
+    BNR:syncHeard() -- (news for the loading state)
+    BNR.db.history[id] = { id = id, t = t, raid = raid ~= "" and raid or nil, time = tonumber(time) or 0,
+        leader = leader, title = title, members = {}, from = BNR:nameKey(sender), host = BNR:normalizeName(host),
+        cancelledBy = BNR:normalizeName(cancelledBy), cancelledAt = tonumber(cancelledAt) ~= 0 and tonumber(cancelledAt) or nil,
+        autoRemoved = autoRemoved == "1" or (entry and entry.autoRemoved) or nil }
+    BNR:cancelPending("H" .. id)
+    BNR.historyWanted[id] = nil -- someone else sent it: not again from here
+    BNR:refreshAll()
+end
+
+BNR.comm.AN = function(sender, id, t, data)
+    local entry = BNR.db.history[id or ""]
+    if not entry or entry.deleted or entry.t ~= tonumber(t) or entry.from ~= BNR:nameKey(sender) then
+        return
+    end
+    for packed in (data or ""):gmatch("[^;]+") do
+        local name, class, role, planned, attended, minutes = strsplit("/", packed)
+        local key = BNR:nameKey(name)
+        if key then
+            entry.members[key] = { name = BNR:normalizeName(name), class = class ~= "" and class or nil, role = role ~= "" and role or nil,
+                planned = planned == "1", attended = attended == "1" and true or (attended == "0" and false or nil),
+                minutes = tonumber(minutes) or 0 }
+        end
+    end
+    BNR:refreshAll()
+end
+
+--   HD id:t:time:by,...      raids taken out of the history (by a GM / officer)
+BNR.comm.HD = function(sender, text)
+    local changed = false
+    for item in (text or ""):gmatch("[^,]+") do
+        local id, t, time, by = strsplit(":", item)
+        t, time = tonumber(t) or 0, tonumber(time) or 0
+        local entry = id and id ~= "" and BNR.db.history[id]
+        by = BNR:normalizeName(by)
+        if id and id ~= "" and by and BNR:isOfficer(by) and not (entry and entry.deleted)
+            and time >= BNR:now() - KEEP_DAYS * 86400 then
+            BNR.db.history[id] = { id = id, t = t, time = time, deleted = true, deletedBy = by, members = {} }
+            changed = true
+        end
+    end
+    BNR.goneWanted = nil -- (someone else told them)
+    if changed then
+        BNR:syncHeard()
+        BNR:refreshAll()
+    end
+end
+
+function BNR:requestHistory()
+    local list = {}
+    local since = self:now() - KEEP_DAYS * 86400
+    for id, entry in pairs(self.db.history) do
+        if (entry.time or 0) >= since then
+            table.insert(list, entry)
+        end
+    end
+    -- newest first: if the list is too long for one message, the oldest are left out (and simply sent again)
+    table.sort(list, function(a, b) return (a.time or 0) > (b.time or 0) end)
+    local ids = {}
+    for _, entry in ipairs(list) do
+        table.insert(ids, entry.id)
+    end
+    -- Too many for one message: the newest are listed, and "<time" says "and all I have before that".
+    -- (Before 1.1.9 the ones left out were sent again at each login, by someone, every time. An older
+    -- version reads "<time" as one more raid it doesn't know: no harm.)
+    local parts, size = {}, 0
+    for index, entry in ipairs(list) do
+        if size + #entry.id + 1 > 225 then
+            local last = list[index - 1]
+            if last then
+                table.insert(parts, "<" .. math.floor(last.time or 0))
+            end
+            break
+        end
+        table.insert(parts, entry.id)
+        size = size + #entry.id + 1
+    end
+    -- "~N": how many raids I know were taken out of the history (older versions read it as one more
+    -- raid they don't know: no harm). Someone who knows more tells me which.
+    -- (always sent, also "~0": it says "I know about deleted raids", so only such versions are told)
+    table.insert(parts, "~" .. #self:goneList())
+    self:send("HAVE", table.concat(parts, ","))
+end
+
+-- a newcomer lacks some raids of the last 60 days: officers / their leader send them (once, whoever is first)
+BNR.comm.HAVE = function(sender, text)
+    local have, before, gone = {}, nil, nil
+    for id in (text or ""):gmatch("[^,]+") do
+        local mark = id:match("^<(%d+)$")
+        if id:match("^~(%d+)$") then
+            gone = tonumber(id:sub(2)) or 0
+        elseif mark then
+            before = tonumber(mark) -- they have all of theirs older than this (it didn't fit in the message)
+        else
+            have[id] = true
+        end
+    end
+    local since = BNR:now() - KEEP_DAYS * 86400
+    for id, entry in pairs(BNR.db.history) do
+        if not entry.deleted and not have[id] and (entry.time or 0) >= since and not (before and (entry.time or 0) < before) then
+            BNR.historyWanted[id] = true
+        end
+    end
+    -- they know fewer taken-out raids than I do: tell them (a few seconds later; whoever is first)
+    local mine = BNR:goneList()
+    -- (no "~N": an older version, which can't take them anyway: nothing sent)
+    if gone and #mine > gone then
+        local token = {}
+        BNR.goneWanted = token
+        BNR:after(3 + math.random() * 6, function()
+            if BNR.goneWanted ~= token then
+                return
+            end
+            BNR.goneWanted = nil
+            local chunk = {}
+            for _, mark in ipairs(BNR:goneList()) do
+                table.insert(chunk, mark)
+                if #BNR:packGone(chunk) > 190 then
+                    table.remove(chunk)
+                    local send = chunk
+                    BNR:answering(function() BNR:send("HD", BNR:packGone(send)) end)
+                    chunk = { mark }
+                end
+            end
+            if #chunk > 0 then
+                BNR:answering(function() BNR:send("HD", BNR:packGone(chunk)) end)
+            end
+        end)
+    end
+    BNR:startHistoryAnswers()
+end
+
+-- Answering a newcomer's history (could be 100+ raids, 4-5 messages each): one raid at a time, newest first,
+-- as an answer (behind your own messages: your sign-ups and answers never wait for it), only when the
+-- answers before it are out. Everyone online with the history answers like this: a raid someone else
+-- already sent is skipped, so the raids get shared out instead of sent again by each of them.
+-- (Before 1.1.9 each of them queued all of it at once, ahead of their own messages, and it was mostly
+-- sent several times.)
+BNR.historyWanted = {}
+function BNR:startHistoryAnswers()
+    if self.historyAnswering then
+        return
+    end
+    self.historyAnswering = true
+    self:after(2 + math.random() * 4, function()
+        BNR:nextHistoryAnswer()
+    end)
+end
+
+function BNR:nextHistoryAnswer()
+    if #self.outboxLow >= 4 then
+        self:after(1, function() BNR:nextHistoryAnswer() end) -- (the previous answers are still going out)
+        return
+    end
+    local best
+    for id in pairs(self.historyWanted) do
+        local entry = self.db.history[id]
+        if not entry or entry.deleted then
+            self.historyWanted[id] = nil
+        elseif not best or (entry.time or 0) > (best.time or 0) then
+            best = entry
+        end
+    end
+    if not best then
+        self.historyAnswering = nil
+        return
+    end
+    self.historyWanted[best.id] = nil
+    self:answering(function()
+        BNR:sendHistory(best)
+    end)
+    self:after(0.5 + math.random(), function() BNR:nextHistoryAnswer() end)
+end
+
+BNR:whenLoaded(function()
+    C_Timer.NewTicker(60, function()
+        BNR:trackRaids()
+        BNR:pruneOld() -- the weekly reset: old raid cards go away
+    end)
+end)
