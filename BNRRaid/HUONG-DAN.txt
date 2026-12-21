@@ -7,7 +7,7 @@ Phiên bản đang dùng hiện trên thanh tiêu đề, bên trái nút EN / VI
   cập nhật trong app CurseForge).
 Trạng thái tải ở bên trái số phiên bản: "Đang tải dữ liệu" (mũi tên vàng xoay) khi vừa vào game, rồi "Đã cập nhật"
   (dấu tick xanh). Bấm vào để tải lại (cách nhau ít nhất 30 giây). Thư mời chờ tải xong mới hiện.
-Sau khi đăng nhập (mỗi 12 tiếng một lần) một bảng nhỏ các raid sắp tới tự mở.
+Sau khi đăng nhập (mỗi 12 tiếng một lần) một bảng nhỏ các raid sắp tới (chưa bắt đầu) tự mở.
   Tắt / bật: ô tick ở cuối danh sách raid.
 
 THÀNH VIÊN
@@ -36,9 +36,15 @@ THÀNH VIÊN
 4. 30 phút trước giờ raid: thông báo, chuông và cảnh báo giữa màn hình.
 5. Muốn thôi: "Hủy đăng ký" (tên bạn vẫn nằm cuối danh sách với trạng thái Đã hủy).
    Bị leader từ chối: trang raid hiện "Bạn đã bị <tên> từ chối" kèm lời nhắn (nếu có); raid đó không đăng ký lại được.
-6. Raid đã bắt đầu vẫn được giữ tới reset tuần (realm US: 22:00 tối thứ Ba giờ VN), nằm dưới thanh
-   "Đã bắt đầu - giữ tới reset tuần"; mũi tên bên phải thanh thu gọn / mở ra phần này. Qua reset thì tự xóa.
-   Thẻ raid: tên raid / ngày giờ và đếm ngược (xanh lá) / leader và số người trong team (vd 17/20).
+6. Ba tab trên danh sách raid: Sắp tới / Đang đánh / Đã xong (kèm số raid). Mở cửa sổ khi bạn đang ở trong một
+   raid đang chạy thì vào Đang đánh, còn lại vào Sắp tới. Dấu ! đỏ trên tab: có raid trong đó chờ bạn trả lời.
+   Đang mở Lịch sử / Tạo raid thì không tab nào sáng; bấm tab là về lại raid mở lần cuối trong tab đó.
+   Raid đang đánh: từ giờ bắt đầu tới 6 tiếng sau. Raid đã xong (bấm "Kết thúc raid", quá 6 tiếng, hoặc đã
+   Đánh tiếp sang ngày khác) được giữ ở tab Đã xong tới reset tuần (realm US: 22:00 tối thứ Ba giờ VN), chỉ ghi
+   ngày giờ bắt đầu. Qua reset thì tự xóa.
+   Thẻ raid: nền là hình của raid (Barrow Deeps xanh tuyết, Hyjal xanh lá, Onyxia tím đỏ) / tên raid / ngày giờ
+   và đếm ngược (xanh lá) / leader in đậm và số người trong team (vd 17/20). Vương miện góc phải trên: bạn làm
+   leader; hình người góc phải dưới: bạn đã đăng ký.
    Rê chuột vào thẻ raid hoặc tên raid: tên đầy đủ, thứ ngày giờ ("Thứ Năm 17 Dec, 20:00"), số người đăng ký
    và người tạo raid ("Tạo bởi: ...").
    Trong danh sách đăng ký, dòng tên của bạn có nền vàng nhạt và vạch vàng bên trái: dễ tìm mình.
@@ -60,8 +66,12 @@ OFFICER / LEADER
   Leader luôn có sẵn trong team (đã xác nhận), không bị đưa ra và không hủy được;
   muốn thôi thì nhờ officer chọn leader khác. Raid 1 team: leader (kể cả rank Member) chia team được.
 - Sửa raid: cây bút ngay sau tên raid. Ô Tên (40 chữ) và Ghi chú (120 chữ) có số đếm "15/40".
-- "Đánh tiếp" (nút xanh ngọc cạnh "Hủy raid", khi raid đã bắt đầu): tạo ngày đánh tiếp cùng lockout, cùng raid,
-  leader, team, GS và ghi chú, tên thêm "(đánh tiếp)", mặc định ngày mai cùng giờ. Tick "Mời lại tất cả người đã trong team" (có sẵn)
+- "Hủy raid" (trước giờ bắt đầu) hỏi 2 lần; raid bị hủy vào thẳng Lịch sử.
+- "Kết thúc raid" (thay "Hủy raid" khi raid đang đánh; leader, officer, GM): "Đã đánh" chuyển raid sang Đã xong và
+  ghi lịch sử ngay; "Không đánh" (chỉ trong 4 tiếng đầu) đưa raid vào Lịch sử là đã hủy. Cả hai hỏi 2 lần.
+  Raid tự kết thúc 6 tiếng sau giờ bắt đầu (là đã đánh). Không mở lại được.
+- "Đánh tiếp" (nút xanh ngọc, khi raid đã bắt đầu, cả khi đã xong): tạo ngày đánh tiếp cùng lockout, cùng raid,
+  leader, team, GS và ghi chú; lưu ngày mới thì ngày cũ thành Đã xong (đã đánh) và vào Lịch sử ngay, tên thêm "(đánh tiếp)", mặc định ngày mai cùng giờ. Tick "Mời lại tất cả người đã trong team" (có sẵn)
   và "Mời cả người dự bị và người đã xác nhận": họ được đăng ký lại và nhận thư, bấm Có là về đúng chỗ cũ.
   Ngày sau reset tuần chỉ cảnh báo. Các ngày nối nhau thành một thẻ ("Ngày 2/3"); dòng ngày giờ dưới tên raid
   là ô chọn ngày (ngày trước ở trên, đỏ khi đã qua; ngày sau ở dưới; ngày đang tới màu xanh lá).
@@ -98,8 +108,10 @@ OFFICER / LEADER
   Chuột phải vào tên: vào team / dự bị / về Đã xác nhận / mời vào nhóm / nhắn tin / xem đồ.
 
 LỊCH SỬ
-- Addon của leader (mỗi team một leader) ghi lại ai có mặt trong nhóm raid. 4 tiếng sau giờ bắt đầu, raid vào "Lịch sử":
-  ai có mặt, ai vắng, ai vào thay, người tạo, người hủy raid.
+- Addon của leader (mỗi team một leader) ghi lại ai có mặt trong nhóm raid (mỗi phút một lần, ngoài combat; ở
+  trong nhóm từ 5 phút trở lên = có mặt). Raid vào "Lịch sử" khi kết thúc (Kết thúc raid, Đánh tiếp, hoặc 6 tiếng
+  sau giờ bắt đầu): ai có mặt, ai vắng, ai vào thay, người tạo. Raid đã đánh khung xanh; raid bị hủy khung đỏ, chỉ
+  ghi "Đã bị hủy bởi X". Raid đã ghi là đã đánh thì không bị đổi thành đã hủy.
 - Officer / leader bấm vào một dòng để sửa có mặt / vắng.
 - GM/Officer: chuột phải vào một raid trong Lịch sử, chọn "Xóa khỏi lịch sử" (hỏi lại trước khi xóa). Xóa cho cả guild,
   không khôi phục được; raid đã xóa không tính vào tỉ lệ có mặt. Người còn dùng bản cũ vẫn thấy cho tới khi cập nhật.

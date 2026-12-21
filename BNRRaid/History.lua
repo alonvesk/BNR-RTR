@@ -1,15 +1,15 @@
 local _, BNR = ...
 
 -- Raid history and who really came.
--- While a raid runs (30 minutes before its start until 4 hours after), the raid leader's addon looks at the
+-- While a raid runs (30 minutes before its start until 6 hours after: 1.1.11, was 4), the raid leader's addon looks at the
 -- raid group once a minute. Whoever is in it for 5 minutes or more after the start counts as there.
--- 4 hours after the start the leader's addon writes the raid into the history and sends it to the guild:
+-- 6 hours after the start (when the raid's card moves to Ended), or at "End raid", the leader's addon writes the raid into the history and sends it to the guild:
 -- everyone of the team (came / didn't come) and anyone else who joined the group.
 --   history[id] = { id, t, raid, title, time, leader, members = { [nameKey] = { name, class, role, planned, attended, minutes } } }
 --   attended: true / false, or nil when nobody tracked the group (the leader wasn't online)
 
 local WINDOW_BEFORE = 30 * 60
-local WINDOW_AFTER = 4 * 3600
+local WINDOW_AFTER = 6 * 3600 -- (1.1.11: as long as the raid counts as running; 1.1.10 and older: 4 hours)
 local MIN_MINUTES = 5 -- minutes seen in the group (counted out of combat, once a minute)
 local KEEP_DAYS = 60 -- the guild looks at who stays with it: two months
 
@@ -28,7 +28,7 @@ function BNR:trackRaids()
     local me = self:me()
     for _, event in pairs(self.db.events) do
         local myTeam = self:leaderTeam(event, me)
-        if event.status ~= "deleted" and myTeam
+        if event.status ~= "deleted" and myTeam and not self:isEnded(event) -- (in Ended: not watched any more)
             and now >= event.time - WINDOW_BEFORE and now <= event.time + WINDOW_AFTER then
             local id = self:historyID(event, myTeam)
             local track = self.db.tracking[id] or { seen = {} }
@@ -65,13 +65,17 @@ function BNR:historyID(event, team)
     return event.id .. "#" .. team
 end
 
--- Raids that ended (4 hours after the start) go into the history: done by each team's leader's addon
+-- Raids that ended (6 hours after the start, or earlier with "End raid") go into the history: done by each
+-- team's leader's addon
 function BNR:finishRaids()
     local now = self:now()
     local me = self:me()
     for _, event in pairs(self.db.events) do
         local myTeam = self:leaderTeam(event, me)
-        if event.status ~= "deleted" and (event.time or 0) > 0 and now > event.time + WINDOW_AFTER
+        -- (1.1.11: as soon as the raid is in Ended - End raid, 6 hours, or continued on another day after it started)
+        local over = (event.time or 0) > 0 and (now > event.time + WINDOW_AFTER or (event.endedAt and now >= event.time)
+            or self:isEnded(event))
+        if event.status ~= "deleted" and over
             and myTeam and not self.db.history[self:historyID(event, myTeam)] then
             self:writeHistory(event, false, myTeam)
         end
@@ -80,16 +84,35 @@ end
 
 -- cancelled: the raid was called off (by event.cancelledBy); its teams go in without came / didn't come.
 -- team: the team this entry is for (a raid of several teams gets one entry per team); nil = every team
+-- 1.1.11: a cancelled raid is only "Cancelled by X" (no member list), and a raid already in the history as
+-- played is never turned into a cancelled one (an older version cancelling a raid that ended).
+function BNR:playedEntry(entry)
+    return type(entry) == "table" and not entry.deleted and not entry.cancelledBy and next(entry.members or {}) ~= nil
+end
+
 function BNR:writeHistory(event, cancelled, team)
     local id = self:historyID(event, team)
+    if cancelled and not self.testMode then
+        local old = self.db.history[id]
+        if self:playedEntry(old) then
+            return old
+        end
+        if team == nil and self:teamCount(event) > 1 then
+            for other = 2, self:teamCount(event) do
+                if self:playedEntry(self.db.history[self:historyID(event, other)]) then
+                    return old -- (a raid of several teams: one team played, the others keep theirs)
+                end
+            end
+        end
+    end
     local track = not cancelled and self.db.tracking[id] or nil
     local several = self:teamCount(event) > 1
     local entry = { id = id, t = self:now(), raid = event.raid,
         title = (several and team) and BNR.T("%s - Team %d"):format(event.title, team) or event.title, time = event.time,
         leader = self:leaderOf(event, team or 1), host = event.host, members = {},
         cancelledBy = cancelled and (event.cancelledBy or self:me()) or nil, cancelledAt = cancelled and self:now() or nil }
-    -- the team: came or not
-    for key, signup in pairs(event.signups or {}) do
+    -- the team: came or not (a cancelled raid: nobody, "Cancelled by X" says it all)
+    for key, signup in pairs(cancelled and {} or event.signups or {}) do
         local inTeam = self:teamOf(event, signup.name)
         if (team and inTeam == team or (not team and self:isTeam(event, inTeam))) and self:stateOf(event, signup) ~= "declined" then
             local seen = track and track.seen[key]
@@ -298,6 +321,9 @@ BNR.comm.AH = function(sender, id, t, raid, time, leader, host, cancelledBy, can
         end
         return
     end
+    if cancelledBy and cancelledBy ~= "" and BNR:playedEntry(entry) then
+        return -- played stays played (an older version cancelled the raid after it ended)
+    end
     BNR:syncHeard() -- (news for the loading state)
     BNR.db.history[id] = { id = id, t = t, raid = raid ~= "" and raid or nil, time = tonumber(time) or 0,
         leader = leader, title = title, members = {}, from = BNR:nameKey(sender), host = BNR:normalizeName(host),
@@ -312,6 +338,9 @@ BNR.comm.AN = function(sender, id, t, data)
     local entry = BNR.db.history[id or ""]
     if not entry or entry.deleted or entry.t ~= tonumber(t) or entry.from ~= BNR:nameKey(sender) then
         return
+    end
+    if entry.cancelledBy then
+        return -- 1.1.11: a cancelled raid keeps no member list (older versions still send it)
     end
     for packed in (data or ""):gmatch("[^;]+") do
         local name, class, role, planned, attended, minutes = strsplit("/", packed)

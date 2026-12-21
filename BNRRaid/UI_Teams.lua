@@ -851,6 +851,11 @@ end
 
 -- "Don't take": an optional note for them
 StaticPopupDialogs.BNRRAID_REJECT = {
+    stillValid = function(data)
+        local event = data and BNR:getEvent(data.id)
+        return event ~= nil and event.status ~= "deleted" and BNR:canArrange(event)
+    end,
+    closeWhenInvalid = true,
     text = "", button1 = "Don't take", button2 = "Cancel",
     hasEditBox = true, maxLetters = 120, editBoxWidth = 260,
     OnShow = function(popup)

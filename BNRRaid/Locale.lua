@@ -85,6 +85,9 @@ makeFonts()
 
 -- always Fira (the "Tiếng Việt" entry of the language menu)
 BNR.alwaysViFont = CreateFont and CreateFont("BNRRP_AlwaysVietnamese")
+-- (1.1.11) small and bold (the leader on the raid cards): Fira bold in Vietnamese; the game's font has no bold,
+-- so in English it is the game's small font with an outline (thicker strokes)
+BNR.boldSmallFont = CreateFont and CreateFont("BNRRP_BoldSmall")
 
 function BNR:applyFonts()
     local vi = self:language() == "vi"
@@ -105,6 +108,13 @@ function BNR:applyFonts()
         self.alwaysViFont:CopyFontObject(GameFontHighlight)
         local _, size, flags = GameFontHighlight:GetFont()
         self.alwaysViFont:SetFont(self.FONT_VI, size or 12, flags or "")
+    end
+    if self.boldSmallFont and GameFontNormalSmall then
+        self.boldSmallFont:CopyFontObject(GameFontNormalSmall)
+        local file, size = GameFontNormalSmall:GetFont()
+        if not (vi and self.boldSmallFont:SetFont(self.FONT_VI_BOLD, size or 10, "") ~= false) then
+            self.boldSmallFont:SetFont(file, size or 10, "OUTLINE")
+        end
     end
 end
 
@@ -268,6 +278,23 @@ function BNR:popup(name, english, button1, button2, button3, ...)
     end
     if not dialog.bnrHooked then
         dialog.bnrHooked = true
+        -- "Yes" is checked again when it is pressed: the same guild's data as when the question was asked
+        -- (not another guild / the Lab), and the dialog's own check (dialog.stillValid(data): the raid still
+        -- there, still allowed...). Something changed meanwhile: nothing is done, and the player is told.
+        local onAccept = dialog.OnAccept
+        if onAccept then
+            dialog.OnAccept = function(popup, data, ...)
+                if popup and popup.bnrStore and popup.bnrStore ~= BNR:store() then
+                    BNR:print("|cffff8040" .. BNR.T("Things changed meanwhile: nothing was done.") .. "|r")
+                    return
+                end
+                if dialog.stillValid and not dialog.stillValid(data) then
+                    BNR:print("|cffff8040" .. BNR.T("Things changed meanwhile: nothing was done.") .. "|r")
+                    return
+                end
+                return onAccept(popup, data, ...)
+            end
+        end
         local onShow, onHide = dialog.OnShow, dialog.OnHide
         dialog.OnShow = function(popup, ...)
             BNR:popupFontOn(popup)
@@ -278,8 +305,31 @@ function BNR:popup(name, english, button1, button2, button3, ...)
             if onHide then return onHide(popup, ...) end
         end
     end
-    return StaticPopup_Show(name, ...)
+    local popup = StaticPopup_Show(name, ...)
+    if popup then
+        popup.bnrStore = self:store()
+    end
+    return popup
 end
+
+-- an open question whose raid went away meanwhile (cancelled by someone else...) closes by itself
+-- (only the dialogs that say so: closeWhenInvalid)
+BNR:onRefresh(function()
+    if not StaticPopup_Visible then
+        return
+    end
+    for name, dialog in pairs(StaticPopupDialogs) do
+        if dialog.closeWhenInvalid and dialog.stillValid then
+            -- (the game returns the dialog's NAME first, then the dialog: reading .data from the name gave nil,
+            -- so every such question closed at the next refresh, a second or two after it opened)
+            local first, second = StaticPopup_Visible(name)
+            local popup = type(second) == "table" and second or (type(first) == "table" and first) or nil
+            if popup and not dialog.stillValid(popup.data) then
+                StaticPopup_Hide(name)
+            end
+        end
+    end
+end)
 
 ---------------------------------------------------------------------------
 -- Switching

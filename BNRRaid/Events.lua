@@ -21,12 +21,13 @@ BNR.MAX_TEAMS = 5 -- a raid can run as up to 5 teams (team 1..5), each with its 
 local FDJ = "Interface\\AddOns\\ForeverDungeonJournal\\Media\\"
 BNR.RAIDS = {
     { key = "BARROW", name = "Barrow Deeps", size = 10, art = FDJ .. "BarrowDeepsHome", crop = { 0.30, 0.80, 0, 1 },
-      icon = "Interface\\Icons\\INV_Misc_Bone_ElfSkull_01" },
+      icon = "Interface\\Icons\\INV_Misc_Bone_ElfSkull_01", card = "CardBarrow", head = "HeadBarrow" },
     { key = "HYJAL", name = "Hyjal Summit", size = 20, art = FDJ .. "HyjalSummitHome", crop = { 0.28, 0.78, 0, 1 },
-      icon = "Interface\\Icons\\Spell_Nature_Tranquility" },
+      icon = "Interface\\Icons\\Spell_Nature_Tranquility", card = "CardHyjal", head = "HeadHyjal" },
     { key = "ONYXIA", name = "Onyxia's Lair", size = 40, art = FDJ .. "OnyxiasLairHome", crop = { 0.48, 0.98, 0, 1 },
-      icon = "Interface\\Icons\\INV_Misc_Head_Dragon_01" },
+      icon = "Interface\\Icons\\INV_Misc_Head_Dragon_01", card = "CardOnyxia", head = "HeadOnyxia" },
 }
+-- card: the background of its raid cards (256x64 in our Media: its colour + its first boss, 1.1.11)
 -- raids planned with older versions
 local OLD_KEYS = { ONY = "ONYXIA" }
 
@@ -49,6 +50,30 @@ function BNR:setRaidIcon(texture, key)
     end
     texture:SetTexture(raid.icon)
     texture:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+end
+
+-- The square picture of a raid's first boss (1.1.11: the raid page's header and the letters): our picture, else
+-- the raid's usual picture
+function BNR:setRaidHead(texture, key)
+    local raid = self:raidInfo(key)
+    if raid.head and texture:SetTexture(self.MEDIA .. raid.head) ~= false then
+        texture:SetTexCoord(0, 1, 0, 1)
+        return
+    end
+    self:setRaidIcon(texture, key)
+end
+
+-- The background of a raid card (1.1.11): the raid's colour with its first boss faded in on the right; false
+-- for a raid without one (the card keeps its plain dark background)
+function BNR:setCardArt(texture, key)
+    local raid = self:raidInfo(key)
+    if raid.card and texture:SetTexture(self.MEDIA .. raid.card) ~= false then
+        texture:SetTexCoord(0, 1, 0.06, 0.94) -- (the picture is 4:1, the card a bit wider: a thin band less)
+        texture:Show()
+        return true
+    end
+    texture:Hide()
+    return false
 end
 
 
@@ -159,6 +184,59 @@ end
 function BNR:isOngoing(event)
     local now = self:now()
     return (event.time or 0) <= now and (event.time or 0) > now - ONGOING
+end
+
+-- 1.1.11: three states. Ended = "End raid" (played), or 6 hours after the start, or a later day made with
+-- "Continue" after it started (the old day ends when the new one is saved).
+function BNR:isEnded(event)
+    if not event or (event.time or 0) > self:now() then
+        return false
+    end
+    if event.endedAt or not self:isOngoing(event) then
+        return true
+    end
+    local later = self:continuedBy(event)
+    local made = later and self:createdAt(later)
+    return made ~= nil and made > (event.time or 0)
+end
+
+-- "upcoming" / "ongoing" / "ended" ("cancelled" for a cancelled raid)
+function BNR:raidState(event)
+    if not event or event.status == "deleted" or event.status == "cancelled" then
+        return "cancelled"
+    end
+    if (event.time or 0) > self:now() then
+        return "upcoming"
+    end
+    return self:isEnded(event) and "ended" or "ongoing"
+end
+
+-- End raid ("played"): the raid moves to Ended for everyone; the team leaders' addons write the history
+function BNR:endRaid(event)
+    if not event or event.endedAt or event.status == "deleted" then
+        return
+    end
+    event.rev = math.max((event.rev or 0) + 1, self:now()) -- (as nextStamp, further down the file)
+    event.endedAt = self:now()
+    event.endedBy = self:me()
+    event.editedBy = self:me()
+    self:sendEvent(event)
+    if self.finishRaids then
+        self:finishRaids() -- my team's history now, if I lead it
+    end
+    self:refreshAll()
+end
+
+-- who may end / cancel it: the same people who may edit it (officers, the raid's leader)
+function BNR:canEnd(event)
+    return event ~= nil and self:raidState(event) == "ongoing" and self:canEditEvent(event)
+end
+
+-- "Not played" only in the first 4 hours (the user's choice): a leader on 1.1.10 or older writes the history as
+-- played at 4 hours (and played is never turned into cancelled), so a raid that ran 4 hours ends as played
+BNR.NOT_PLAYED_UNTIL = 4 * 3600
+function BNR:canEndNotPlayed(event)
+    return self:canEnd(event) and self:now() < (event.time or 0) + self.NOT_PLAYED_UNTIL
 end
 
 -- Upcoming raids first (soonest on top), then the raids of this week that already started (newest on top).
@@ -345,6 +423,18 @@ function BNR:upcomingList()
         end
         return a.id < b.id
     end)
+    return list
+end
+
+-- 1.1.11: the after-login reminder ("Upcoming raids (N)"): only raids that haven't started yet (no running or
+-- ended ones), soonest first; a raid over several days: the day its card shows
+function BNR:remindList()
+    local list = {}
+    for _, event in ipairs(self:upcomingList()) do
+        if self:raidState(event) == "upcoming" then
+            table.insert(list, event)
+        end
+    end
     return list
 end
 
@@ -660,7 +750,23 @@ function BNR:deleteEvent(event)
     self:sendEvent(event)
     -- the history keeps it: who made it, who cancelled it
     self:writeHistory(event, true)
+    self:slimCancelled(event)
     self:refreshAll()
+end
+
+-- 1.1.11: a cancelled raid keeps only what says which raid it was and who cancelled it: no sign-ups, no team
+-- places, no note (they were most of the saved file: 42 of 49 raids, 58 of 93 KB). Sign-ups and places that
+-- still come for it are ignored. (rev 0: a shell waiting for its raid, see shell(): not one of these)
+function BNR:slimCancelled(event)
+    if type(event) ~= "table" or event.status ~= "deleted" or (event.rev or 0) == 0 then
+        return
+    end
+    event.signups, event.assign = {}, {}
+    event.note, event.noteCut = nil, nil
+end
+
+local function slimmed(event)
+    return event.status == "deleted" and (event.rev or 0) > 0
 end
 
 ---------------------------------------------------------------------------
@@ -1321,6 +1427,10 @@ function BNR:sortEntries(list)
 end
 
 -- sign-ups in the team (1), on the bench (9), invited (3) or not placed (0); cancelled sign-ups are never listed
+-- Who is in one place of a raid: a team (1, 2...), the bench (BENCH), asked (INVITED) or nowhere yet (0).
+-- For 0 / INVITED it keeps who said no ("Declined": the sign-up list shows them); for a team / the bench it
+-- doesn't. Players from outside the guild are only ever in a team / on the bench.
+-- (Not placed yet, without who said no: BNR:unplacedMembers.)
 function BNR:membersOf(event, team)
     local list = {}
     for _, entry in pairs(event.signups or {}) do
@@ -1331,6 +1441,22 @@ function BNR:membersOf(event, team)
             or (state == "declined" and team ~= 0 and team ~= self.INVITED)
         if not out and self:teamOf(event, entry.name) == team and not (entry.guest and team == 0) then
             table.insert(list, entry)
+        end
+    end
+    return self:sortEntries(list)
+end
+
+-- Signed up and not placed yet (not in a team, not on the bench): signed up, asked and waiting, or said yes.
+-- Without who said no, cancelled, was turned down or taken off, and without players from outside the guild.
+function BNR:unplacedMembers(event)
+    local list = {}
+    for _, entry in pairs(event and event.signups or {}) do
+        local place = self:teamOf(event, entry.name)
+        if not entry.guest and (place == 0 or place == self.INVITED) then
+            local state = self:stateOf(event, entry)
+            if state == "signed" or state == "pending" or state == "confirmed" then
+                table.insert(list, entry)
+            end
         end
     end
     return self:sortEntries(list)
@@ -1589,6 +1715,7 @@ function BNR:mergeEvent(incoming)
     for key, value in pairs(incoming) do
         event[key] = value
     end
+    self:slimCancelled(event) -- (1.1.11: cancelled: only the raid itself is kept)
     if self.applyLongNote and self.noteWait[incoming.id] then
         self:applyLongNote(incoming.id) -- its whole note may have come first
     end
@@ -1633,6 +1760,9 @@ function BNR:mergeSignup(id, incoming)
         return
     end
     local event = shell(id)
+    if slimmed(event) then
+        return -- (1.1.11) a cancelled raid keeps no sign-ups
+    end
     local old = event.signups[key]
     if old and (old.t or 0) >= incoming.t then
         -- older copy: only its answer can be newer
@@ -1657,6 +1787,9 @@ function BNR:mergeAssign(id, name, incoming)
         return
     end
     local event = shell(id)
+    if slimmed(event) then
+        return -- (1.1.11) a cancelled raid keeps no team places
+    end
     local old = event.assign[key]
     if old and (old.t or 0) == incoming.t and old.team == incoming.team and not old.inv and incoming.inv then
         -- the same move, but this copy knows when they were invited (1.0.x never sends that, and a
@@ -1793,6 +1926,10 @@ function BNR:alert(sound)
 end
 
 BNR:whenLoaded(function()
+    -- (1.1.11) the cancelled raids saved by older versions: slimmed once
+    for _, event in pairs(BNR.db and BNR.db.events or {}) do
+        BNR:slimCancelled(event)
+    end
     C_Timer.NewTicker(60, function()
         BNR:checkReminders(false)
         BNR:refreshAll() -- pending turns into declined one hour before the start

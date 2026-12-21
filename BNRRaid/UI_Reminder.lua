@@ -1,7 +1,7 @@
 local _, BNR = ...
 
 -- Small raid list after logging in: the first login within 12 hours opens it by itself (a reminder of
--- the upcoming raids). Up to 4 raids, more scroll. "Open raid planner" opens the full window.
+-- the upcoming raids: only those not started yet, 1.1.11). Up to 4 raids, more scroll. "Open raid planner" opens the full window.
 -- It sits on the left of the screen, under the sign-up questions, so it never covers them.
 -- The minimap icon always opens the full window (and closes this one).
 
@@ -45,7 +45,7 @@ function UI:refreshReminder()
     if not frame or not frame:IsShown() then
         return
     end
-    local events = BNR:upcomingList()
+    local events = BNR:remindList()
     frame.title:SetText(BNR.T("Upcoming raids (%d)"):format(#events))
     for index, event in ipairs(events) do
         local card = frame.cards[index]
@@ -81,7 +81,7 @@ function UI:loginList()
     if now - (settings.lastLoginList or 0) < REMIND_EVERY then
         return
     end
-    if #BNR:upcomingList() == 0 then
+    if #BNR:remindList() == 0 then
         return -- nothing to remind of: the next login tries again
     end
     if self.main and self.main:IsOpen() then

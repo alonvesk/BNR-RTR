@@ -184,7 +184,7 @@ local function raidDropdown(page)
         row.icon = row:CreateTexture(nil, "ARTWORK")
         row.icon:SetSize(30, 30)
         row.icon:SetPoint("LEFT", 4, 0)
-        BNR:setRaidIcon(row.icon, raid.key)
+        BNR:setRaidHead(row.icon, raid.key) -- (1.1.11: the first boss)
         row.name = BNR:newText(row, "GameFontHighlight")
         row.name:SetPoint("LEFT", row.icon, "RIGHT", 10, 0)
         row.name:SetText(raid.name)
@@ -933,7 +933,7 @@ function UI:refreshEditor()
     page.titleCount.update()
     page.noteCount.update()
     local raid = BNR:raidInfo(page.raid)
-    BNR:setRaidIcon(page.raidButton.icon, raid.key)
+    BNR:setRaidHead(page.raidButton.icon, raid.key)
     page.raidButton.name:SetText(raid.name)
     page.raidButton.size:SetText(T("%d players"):format(raid.size))
     -- "Day" / "Several days": a new raid only (not an edit, not "Continue")
@@ -1010,8 +1010,11 @@ function UI:refreshEditor()
     local problem = false
     local used = {}
     local current = page.eventID and BNR:getEvent(page.eventID)
+    -- (1.1.11: also a leader of the raid being continued: their addon may be unknown here - offline, or not heard
+    -- for 60 days - and Save stayed greyed out for an officer continuing someone else's raid)
+    local source = not page.eventID and page.continueFrom and BNR:getEvent(page.continueFrom) or nil
     local function wasLeader(name)
-        return current ~= nil and BNR:isLeaderOf(current, name)
+        return (current ~= nil and BNR:isLeaderOf(current, name)) or (source ~= nil and BNR:isLeaderOf(source, name))
     end
     local picked = chosenLeaders(page)
     for index = 1, teams do -- (not ipairs: an empty row leaves a hole in the list)
@@ -1110,6 +1113,7 @@ function UI:saveEditor()
     local page = self.pages.editor
     if not page.leaderLocked then
         local current = page.eventID and BNR:getEvent(page.eventID)
+        local source = not page.eventID and page.continueFrom and BNR:getEvent(page.continueFrom) or nil
         local picked = chosenLeaders(page)
         for index = 1, page.teamCount or 1 do
             local chosen = picked[index]
@@ -1117,7 +1121,8 @@ function UI:saveEditor()
                 BNR:print(BNR.T((page.teamCount or 1) > 1 and "Pick a leader for this team." or "Pick a leader for this raid."))
                 return
             end
-            if not BNR:hasAddon(chosen) and not (current and BNR:isLeaderOf(current, chosen)) then
+            if not BNR:hasAddon(chosen) and not (current and BNR:isLeaderOf(current, chosen))
+                and not (source and BNR:isLeaderOf(source, chosen)) then
                 BNR:print(BNR.T("The leader must have BNR RTR installed."))
                 return
             end

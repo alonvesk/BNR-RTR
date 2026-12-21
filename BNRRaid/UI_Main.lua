@@ -11,8 +11,6 @@ local WIDTH, HEIGHT = 860, 600
 UI.WIDTH = WIDTH
 local LEFT_W = 262
 UI.LEFT_W = LEFT_W
-local CARD_H = 56 -- (3 lines: name / day and countdown / leader and team count)
-local WEEK_HEADER_H = 24
 local ROW_H = 22
 local ROLE_ORDER = { TANK = 1, HEALER = 2, DAMAGER = 3 }
 
@@ -62,172 +60,6 @@ function UI.setPersonIcon(texture)
     texture:SetDesaturated(true)
 end
 
----------------------------------------------------------------------------
--- Event cards (left): picture, name, time, counts; a blue person when you signed up,
--- a blinking red "!" when the leader added you and waits for your answer.
----------------------------------------------------------------------------
-local function newCard(parent)
-    local card = CreateFrame("Button", nil, parent, BackdropTemplateMixin and "BackdropTemplate" or nil)
-    card:SetSize(LEFT_W - 30, CARD_H - 4)
-    if card.SetBackdrop then
-        card:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 10,
-                           insets = { left = 2, right = 2, top = 2, bottom = 2 } })
-    end
-    card.icon = card:CreateTexture(nil, "ARTWORK")
-    card.icon:SetSize(36, 36)
-    card.icon:SetPoint("TOPLEFT", 8, -7)
-    card.title = BNR:newText(card, "GameFontNormal")
-    card.title:SetPoint("TOPLEFT", card.icon, "TOPRIGHT", 8, 1)
-    card.title:SetPoint("RIGHT", -8, 0)
-    card.title:SetJustifyH("LEFT")
-    card.title:SetWordWrap(false)
-    card.when = BNR:newText(card, "GameFontHighlightSmall")
-    card.when:SetPoint("TOPLEFT", card.title, "BOTTOMLEFT", 0, -3)
-    card.when:SetJustifyH("LEFT")
-    card.leader = BNR:newText(card, "GameFontNormalSmall")
-    card.leader:SetPoint("TOPLEFT", card.when, "BOTTOMLEFT", 0, -3)
-    -- team count (17/20) right after the leader's name (the name is cut short to leave it room)
-    card.count = BNR:newText(card, "GameFontHighlightSmall")
-    card.count:SetPoint("LEFT", card.leader, "RIGHT", 8, 0)
-    card.count:SetJustifyH("LEFT")
-    card.leader:SetJustifyH("LEFT")
-    card.leader:SetWordWrap(false)
-    card:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
-    -- the whole name when it is cut short on the card
-    card:SetScript("OnEnter", function(self)
-        local event = self.eventID and BNR:getEvent(self.eventID)
-        if event then
-            local lines = UI.raidTipLines(event)
-            -- a raid over several days: the days after this one, one line each
-            local after = false
-            for index, day in ipairs(BNR:chainOf(event)) do
-                if after then
-                    table.insert(lines, { ("%d.  %s"):format(index, BNR:fullDateText(day.time or 0)), 0.25, 0.75, 0.8 })
-                end
-                after = after or day.id == event.id
-            end
-            BNR:showTip(self, "ANCHOR_RIGHT", nil, lines)
-        end
-    end)
-    card:SetScript("OnLeave", function()
-        BNR:hideTip()
-    end)
-    card:SetScript("OnClick", function(self)
-        UI.selected = self.eventID
-        UI:resetPages() -- picking a raid shows its page
-        UI:refreshMain()
-    end)
-
-    -- you signed up: a small blue person in the bottom right corner
-    local me = CreateFrame("Button", nil, card)
-    me:SetSize(24, 24)
-    me:SetPoint("BOTTOMRIGHT", -5, 4)
-    me.icon = me:CreateTexture(nil, "ARTWORK")
-    me.icon:SetAllPoints()
-    UI.setPersonIcon(me.icon)
-    local GREEN, BRIGHT = { 0.25, 0.9, 0.3 }, { 0.6, 1, 0.6 }
-    me.icon:SetVertexColor(unpack(GREEN))
-    me:SetScript("OnEnter", function(self)
-        self.icon:SetVertexColor(unpack(BRIGHT))
-        BNR:showTip(self, "ANCHOR_RIGHT", nil, { "You signed up for this raid." })
-    end)
-    me:SetScript("OnLeave", function(self)
-        self.icon:SetVertexColor(unpack(GREEN))
-        BNR:hideTip()
-    end)
-    me:SetScript("OnClick", function()
-        card:Click()
-    end)
-    card.me = me
-
-    -- waiting for your answer: a red "!" that blinks
-    local alert = card:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    alert:SetPoint("RIGHT", me, "LEFT", -2, 1)
-    alert:SetText("|cffff2020!|r")
-    if alert.CreateAnimationGroup then
-        local blink = alert:CreateAnimationGroup()
-        if blink then
-            local fade = blink:CreateAnimation("Alpha")
-            fade:SetFromAlpha(1)
-            fade:SetToAlpha(0.15)
-            fade:SetDuration(0.55)
-            blink:SetLooping("BOUNCE")
-            alert.blink = blink
-        end
-    end
-    card.alert = alert
-
-    -- you lead this raid: a crown in the top right corner (only the raid's leaders see it)
-    local crown = CreateFrame("Button", nil, card)
-    crown:SetSize(18, 18)
-    crown:SetPoint("TOPRIGHT", -6, -6)
-    crown.icon = crown:CreateTexture(nil, "ARTWORK")
-    crown.icon:SetAllPoints()
-    crown.icon:SetTexture("Interface\\GroupFrame\\UI-Group-LeaderIcon")
-    crown:SetScript("OnEnter", function(self)
-        BNR:showTip(self, "ANCHOR_RIGHT", nil, { self.tip or T("You lead this raid.") })
-    end)
-    crown:SetScript("OnLeave", function()
-        BNR:hideTip()
-    end)
-    crown:SetScript("OnClick", function()
-        card:Click()
-    end)
-    card.crown = crown
-    return card
-end
-
-local paintCard
-UI.newCard = newCard
-UI.CARD_H = CARD_H
-function UI.paintCard(...) return paintCard(...) end
-
-function paintCard(card, event, selected)
-    card.eventID = event.id
-    BNR:setRaidIcon(card.icon, event.raid)
-    card.title:SetText(event.title or BNR:raidInfo(event.raid).name)
-    local started = BNR:hasStarted(event)
-    if started then
-        -- already started: only "Started 1d 2h ago", in orange, easy to tell from the raids still to come
-        card.when:SetText("|cffff9933" .. BNR:countdown(event.time) .. "|r")
-    else
-        card.when:SetText(BNR:whenText(event.time) .. "  |cff70ff70" .. BNR:countdown(event.time) .. "|r") -- (green: grey and gold were hard to read)
-    end
-    local myTeam = BNR:leaderTeam(event, BNR:me())
-    card.crown:SetShown(myTeam ~= nil)
-    card.crown.tip = myTeam and (BNR:teamCount(event) > 1 and T("You lead team %d of this raid."):format(myTeam) or T("You lead this raid.")) or nil
-    card.title:SetPoint("RIGHT", myTeam and -28 or -8, 0)
-    -- in the team / room: "17/20" (how many signed up: in the tooltip)
-    card.count:SetText(UI.teamCountText(event))
-    local dayIndex, dayCount = BNR:chainPosition(event)
-    if dayIndex then
-        card.when:SetText(card.when:GetText() .. "  |cff40c0d0" .. T("Day %d/%d"):format(dayIndex, dayCount) .. "|r")
-    end
-    card.leader:SetText("|TInterface\\GroupFrame\\UI-Group-LeaderIcon:11:11|t " .. UI.leaderNames(event))
-    -- the leader's line ends before the person / "!" in the corner: the name gives way to "17/20"
-    local room = card:GetWidth() - 52 - 52 - (card.count:GetStringWidth() or 30) - 8
-    card.leader:SetWidth(math.max(40, math.min(card.leader:GetStringWidth() or room, room)))
-    local mine = BNR:mySignup(event)
-    card.me:SetShown(mine ~= nil and BNR:stateOf(event, mine) ~= "cancelled")
-    local waiting = BNR:myOpenQuestion(event)
-    card.alert:SetShown(waiting)
-    if card.alert.blink then
-        if waiting then card.alert.blink:Play() else card.alert.blink:Stop() end
-    end
-    if card.SetBackdropColor then
-        if selected then
-            card:SetBackdropColor(0.35, 0.26, 0.08, 0.85)
-            card:SetBackdropBorderColor(1, 0.82, 0, 1)
-        elseif started and not BNR:isOngoing(event) then
-            -- a raid of earlier this week: a bit darker
-            card:SetBackdropColor(0.04, 0.035, 0.03, 0.75)
-            card:SetBackdropBorderColor(0.4, 0.34, 0.26, 0.9)
-        else
-            card:SetBackdropColor(0.08, 0.06, 0.04, 0.75)
-            card:SetBackdropBorderColor(0.55, 0.42, 0.24, 0.9)
-        end
-    end
-end
 
 ---------------------------------------------------------------------------
 -- Sign-up rows (right). Leader / officers get two buttons at the end of each row:
@@ -772,47 +604,7 @@ function UI:buildMain()
 
     UI:buildLanguageButton(frame)
 
-    ------------------------------------------------------------------ left
-    local left = Style:inset(body)
-    left:SetPoint("TOPLEFT", 14, -68)
-    left:SetPoint("BOTTOMLEFT", 14, 44)
-    left:SetWidth(LEFT_W)
-    frame.left = left
-
-    local listBar = Style:sectionBar(body, LEFT_W, 24)
-    listBar:SetPoint("BOTTOMLEFT", left, "TOPLEFT", 0, 2)
-    frame.listBar = listBar
-
-    local scroll, content = Style:scrollList(left, LEFT_W - 26)
-    scroll:SetPoint("TOPLEFT", 6, -6)
-    scroll:SetPoint("BOTTOMRIGHT", -24, 40)
-    frame.cardScroll, frame.cardContent, frame.cards = scroll, content, {}
-
-    -- at the bottom of the raid list: show the small raid list after logging in (once every 12 hours)
-    local remind = CreateFrame("CheckButton", nil, left, "UICheckButtonTemplate")
-    remind:SetSize(24, 24)
-    remind:SetPoint("BOTTOMLEFT", 6, 7)
-    remind.label = BNR:newText(remind, "GameFontHighlightSmall")
-    remind.label:SetPoint("LEFT", remind, "RIGHT", 2, 0)
-    remind.label:SetWidth(LEFT_W - 46)
-    remind.label:SetJustifyH("LEFT")
-    remind.label:SetText("Show the raid list after logging in (every 12 hours)")
-    remind:SetScript("OnClick", function(self)
-        BNR.db.settings.loginList = self:GetChecked() and true or false
-    end)
-    Style:tooltip(remind, "Raid list after login", { "The first time you log in within 12 hours, a small list of the upcoming raids opens by itself.",
-        "It shows again after the next 12 hours." })
-    frame.remindCheck = remind
-    local line = left:CreateTexture(nil, "ARTWORK")
-    line:SetColorTexture(0.55, 0.42, 0.24, 0.6)
-    line:SetHeight(1)
-    line:SetPoint("BOTTOMLEFT", 6, 36)
-    line:SetPoint("BOTTOMRIGHT", -6, 36)
-
-    frame.empty = BNR:newText(left, "GameFontDisable")
-    frame.empty:SetPoint("TOPLEFT", 14, -20)
-    frame.empty:SetPoint("RIGHT", -14, 0)
-    frame.empty:SetJustifyH("CENTER")
+    local left = UI:buildRaidList(frame, body)
 
     frame.newButton = Style:button(body, "New raid", 120, function()
         UI:openPage("editor", nil)
@@ -1287,6 +1079,20 @@ function UI:buildMain()
         end
     end)
     frame.deleteButton:SetPoint("LEFT", frame.teamsButton, "RIGHT", 6, 0)
+    -- 1.1.11: a raid running now has "End raid" in the place of "Cancel raid": played or not played
+    frame.endButton = Style:button(right, "End raid", 110, function()
+        local event = BNR:getEvent(UI.selected)
+        if event and BNR:canEndNotPlayed(event) then
+            BNR:popup("BNRRAID_END", "End |cffffd040%s|r?\nWas it played?", "Played", "Go back", "Not played", event.title, nil, event.id)
+        elseif event and BNR:canEnd(event) then
+            -- (4 hours after the start: played only, no "Not played" button)
+            StaticPopupDialogs.BNRRAID_END.button3 = nil
+            BNR:popup("BNRRAID_END", "End |cffffd040%s|r?\nIt has run for 4 hours: it ends as played.", "Played", "Go back", nil, event.title, nil, event.id)
+        end
+    end)
+    frame.endButton:SetPoint("LEFT", frame.teamsButton, "RIGHT", 6, 0)
+    Style:tooltip(frame.endButton, "End raid", { "Played: the raid moves to Ended (kept until the weekly reset, Continue still there) and History keeps who came.",
+        "Not played (only in the first 4 hours): it goes to History as cancelled.", "It ends by itself 6 hours after the start (as played)." })
     -- a started raid, another day: the same raid and people (teal: it goes on, not red like the rest)
     frame.continueButton = Style:button(right, "Continue", 110, function()
         local event = BNR:getEvent(UI.selected)
@@ -1414,8 +1220,45 @@ StaticPopupDialogs.BNRRAID_BOTH_SPECS = {
     timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
 }
 
+-- (checked again at "Yes", see BNR:popup) the raid still open and still ours to cancel
+local function openRaid(data)
+    local event = BNR:getEvent(type(data) == "table" and data.id or data)
+    return event and event.status ~= "deleted" and event or nil
+end
+
+-- 1.1.11: "Cancel raid" asks twice; the first question leads to this one
 StaticPopupDialogs.BNRRAID_DELETE = {
+    stillValid = function(data)
+        local event = openRaid(data)
+        return event ~= nil and BNR:canEditEvent(event)
+    end,
+    closeWhenInvalid = true,
     text = "Cancel %s?",
+    button1 = "Yes",
+    button2 = "No",
+    OnAccept = function(_, data)
+        local event = BNR:getEvent(type(data) == "table" and data.id or data)
+        if event then
+            -- (shown once this one has closed)
+            BNR:after(0, function()
+                BNR:popup("BNRRAID_DELETE_SURE", "Sure? |cffffd040%s|r is cancelled for the whole guild.\nThis can't be undone.",
+                    "Cancel the raid", "Keep it", nil, event.title, nil, data)
+            end)
+        end
+    end,
+    timeout = 0,
+    whileDead = true,
+    hideOnEscape = true,
+    preferredIndex = 3,
+}
+
+StaticPopupDialogs.BNRRAID_DELETE_SURE = {
+    stillValid = function(data)
+        local event = openRaid(data)
+        return event ~= nil and BNR:canEditEvent(event)
+    end,
+    closeWhenInvalid = true,
+    text = "Sure?",
     button1 = "Yes",
     button2 = "No",
     OnAccept = function(_, data)
@@ -1436,7 +1279,79 @@ StaticPopupDialogs.BNRRAID_DELETE = {
     preferredIndex = 3,
 }
 
+-- 1.1.11: End raid. First "Played" / "Not played" (or Back), then once more "Sure?"
+local function endable(data)
+    local event = openRaid(data)
+    return event ~= nil and BNR:canEnd(event) and event or nil
+end
+
+local function askEndSure(data, played)
+    local event = endable(data)
+    if not event or (not played and not BNR:canEndNotPlayed(event)) then
+        BNR:print("|cffff8040" .. BNR.T("Things changed meanwhile: nothing was done.") .. "|r")
+        return
+    end
+    BNR:after(0, function()
+        if played then
+            BNR:popup("BNRRAID_END_SURE", "Sure? |cffffd040%s|r ends as played: it moves to Ended, History keeps who came.\nThis can't be undone.",
+                "End raid", "Go back", nil, event.title, nil, { id = event.id, played = true })
+        else
+            BNR:popup("BNRRAID_END_SURE", "Sure? |cffffd040%s|r was not played: it goes to History as cancelled.\nThis can't be undone.",
+                "Not played", "Go back", nil, event.title, nil, { id = event.id, played = false })
+        end
+    end)
+end
+
+StaticPopupDialogs.BNRRAID_END = {
+    stillValid = function(id)
+        return endable(id) ~= nil
+    end,
+    closeWhenInvalid = true,
+    text = "End %s?",
+    button1 = "Played", button2 = "Go back", button3 = "Not played",
+    OnAccept = function(_, id)
+        askEndSure(id, true)
+    end,
+    OnAlt = function(_, id) -- (button 3: the "Yes" check of BNR:popup doesn't cover it: askEndSure checks)
+        askEndSure(id, false)
+    end,
+    timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+}
+
+StaticPopupDialogs.BNRRAID_END_SURE = {
+    stillValid = function(data)
+        return endable(data) ~= nil
+    end,
+    closeWhenInvalid = true,
+    text = "Sure?",
+    button1 = "Yes", button2 = "Go back",
+    OnAccept = function(_, data)
+        local event = endable(data)
+        if not event then
+            return
+        end
+        if not data.played and not BNR:canEndNotPlayed(event) then
+            -- (the 4 hours passed while the question was open)
+            BNR:print("|cffff8040" .. BNR.T("Things changed meanwhile: nothing was done.") .. "|r")
+            return
+        end
+        if data.played then
+            BNR:endRaid(event)
+            BNR:print(BNR.T("%s ended: it is in Ended now."):format(event.title))
+        else
+            BNR:deleteEvent(event) -- (History: "Cancelled by ...")
+            BNR:print(BNR.T("%s was not played: it is in History as cancelled."):format(event.title))
+        end
+    end,
+    timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+}
+
 StaticPopupDialogs.BNRRAID_CONTINUE_LEADER = {
+    stillValid = function(id)
+        local event = openRaid(id)
+        return event ~= nil and BNR:canContinue(event)
+    end,
+    closeWhenInvalid = true,
     text = "Let the leader of this raid, %s, do it.",
     button1 = "Continue anyway",
     button2 = "Cancel",
@@ -1450,6 +1365,11 @@ StaticPopupDialogs.BNRRAID_CONTINUE_LEADER = {
 }
 
 StaticPopupDialogs.BNRRAID_CANCEL_SIGNUP = {
+    stillValid = function(id)
+        local event = openRaid(id)
+        return event ~= nil and BNR:mySignup(event) ~= nil
+    end,
+    closeWhenInvalid = true,
     text = "Cancel your sign-up for %s?",
     button1 = "Yes",
     button2 = "No",
@@ -1482,22 +1402,7 @@ function UI:refreshMain()
     frame.title:SetText(BNR.testMode and "BNR RTR - Ready to Raid (TEST)" or "BNR RTR - Ready to Raid")
     frame.languageButton:Refresh()
 
-    local all, allUpcoming = BNR:eventList()
-    -- a started raid that goes on in a "Continue" raid hides behind it (a link in the new raid's page opens it);
-    -- the newest day cancelled: the whole chain goes from the list (History keeps the days played)
-    local events, upcoming = {}, 0
-    for index, event in ipairs(all) do
-        if BNR:shownInList(event) then -- a raid over several days: one card, the day it is at
-            table.insert(events, event)
-            if index <= allUpcoming then
-                upcoming = upcoming + 1
-            end
-        end
-    end
-    if not BNR:getEvent(self.selected) then
-        self.selected = events[1] and events[1].id or nil
-    end
-    frame.listBar.text:SetText(T("Upcoming raids (%d)"):format(upcoming))
+    local events = self:refreshRaidList(frame)
     frame.remindCheck:SetChecked(BNR.db.settings.loginList ~= false)
     frame.newButton:SetShown(BNR:canCreate())
     frame.historyButton:ClearAllPoints()
@@ -1506,65 +1411,6 @@ function UI:refreshMain()
     else
         frame.historyButton:SetPoint("BOTTOMLEFT", frame.body, "BOTTOMLEFT", 14, 14)
     end
-
-    -- the raids of this week that already started: under their own bar, which folds them away (remembered)
-    local header = frame.weekHeader
-    if not header then
-        header = Style:sectionBar(frame.cardContent, LEFT_W - 30, WEEK_HEADER_H, function(collapsed)
-            BNR.db.settings.startedFolded = collapsed and true or nil
-            UI:refreshMain()
-        end)
-        header.text:SetFontObject(BNR:fontName("GameFontNormalSmall")) -- (the addon's font: Vietnamese letters)
-        header.text:SetTextColor(1, 0.6, 0.2)
-        -- an arrow instead of the "-" / "+": down = open, right = folded
-        header.dash:SetAlpha(0)
-        header.plus:SetAlpha(0)
-        header.arrow = header:CreateTexture(nil, "OVERLAY")
-        header.arrow:SetSize(18, 18)
-        header.arrow:SetPoint("RIGHT", -6, 0)
-        header:HookScript("OnEnter", function(self)
-            BNR:showTip(self, "ANCHOR_RIGHT", T("Started this week"),
-                { T("These raids already started. Their cards stay until the weekly reset, so a team can go on another day with the same people (same lockout)."),
-                  { T("Click: fold / unfold them."), 0.6, 0.6, 0.6 } })
-        end)
-        header:HookScript("OnLeave", function()
-            BNR:hideTip()
-        end)
-        frame.weekHeader = header
-    end
-    local folded = BNR.db.settings.startedFolded and true or false
-    header:SetCollapsed(folded)
-    header.arrow:SetTexture(folded and "Interface\\ChatFrame\\ChatFrameExpandArrow" or "Interface\\ChatFrame\\UI-ChatIcon-ScrollDown-Up")
-    header:Hide()
-    local y = 0
-    for index, event in ipairs(events) do
-        local started = index > upcoming
-        if index == upcoming + 1 then
-            if index > 1 then
-                y = y + 4
-            end
-            header:ClearAllPoints()
-            header:SetPoint("TOPLEFT", 0, -y)
-            header.text:SetText(T("Started - kept until the weekly reset (%d)"):format(#events - upcoming))
-            header:Show()
-            y = y + WEEK_HEADER_H + 4
-        end
-        local card = frame.cards[index] or newCard(frame.cardContent)
-        frame.cards[index] = card
-        if started and folded then
-            card:Hide()
-        else
-            card:ClearAllPoints()
-            card:SetPoint("TOPLEFT", 0, -y)
-            paintCard(card, event, event.id == self.selected)
-            card:Show()
-            y = y + CARD_H
-        end
-    end
-    for index = #events + 1, #frame.cards do
-        frame.cards[index]:Hide()
-    end
-    frame.cardScroll:SetContentHeight(y)
     local noGuild = not BNR.testMode and not BNR:inGuild()
     if noGuild then
         frame.newButton:Hide()
@@ -1584,9 +1430,13 @@ function UI:refreshMain()
     if not event then
         return
     end
+    -- (1.1.11) a leader opening their raid: the guild's lockouts, once (members only send theirs when asked)
+    if not BNR.lockoutsAsked and BNR.askLockouts and BNR:isLeaderOf(event, BNR:me()) then
+        BNR:askLockouts()
+    end
 
     -- header
-    BNR:setRaidIcon(frame.raidIcon, event.raid)
+    BNR:setRaidHead(frame.raidIcon, event.raid) -- (1.1.11: the first boss)
     frame.raidTitle:SetText(event.title)
     local stripWidth = UI:dayStripWidth(event)
     frame.raidTitle:SetPoint("RIGHT", stripWidth > 0 and -(stripWidth + 40) or -34, 0)
@@ -1602,8 +1452,10 @@ function UI:refreshMain()
     frame.editButton:SetFrameLevel(frame.raidTitleHit:GetFrameLevel() + 2) -- the pencil stays on top
     local teams = BNR:teamCount(event)
     local several = UI:paintDayPicker(event) -- a raid over several days: its date is a drop-down of its days
-    frame.raidWhen:SetText(("%s%s%s|r   %s %s"):format(several and "" or (BNR:whenText(event.time) .. "  "),
-        BNR:hasStarted(event) and "|cffff9933" or "|cff70ff70", BNR:countdown(event.time),
+    -- (1.1.11: an ended raid shows only when it started, no "started ... ago")
+    local countdown = BNR:isEnded(event) and ""
+        or ((BNR:hasStarted(event) and "|cffff9933" or "|cff70ff70") .. BNR:countdown(event.time) .. "|r   ")
+    frame.raidWhen:SetText(("%s%s%s %s"):format(several and "" or (BNR:whenText(event.time) .. "  "), countdown,
         T(teams > 1 and "Leaders:" or "Leader:"), UI.leaderNames(event)))
     local note = teams > 1 and ("|cffb0b0b0" .. T("%d teams of %d") .. "|r   "):format(teams, BNR:raidSize(event))
         or ("|cffb0b0b0" .. T("%d players") .. "|r   "):format(BNR:raidSize(event))
@@ -1820,13 +1672,18 @@ function UI:refreshMain()
     local editable = BNR:canEditEvent(event)
     -- a day that was played and goes on in a later day stays as it was (no edit, no cancel)
     local playedDay = BNR:hasStarted(event) and BNR:continuedBy(event) ~= nil
-    frame.editButton:SetShown(editable and not playedDay)
-    frame.deleteButton:SetShown(editable and not playedDay)
+    -- 1.1.11: before the start "Cancel raid", running "End raid", ended neither (no reopening)
+    local state = BNR:raidState(event)
+    frame.editButton:SetShown(editable and not playedDay and state ~= "ended")
+    frame.deleteButton:SetShown(editable and not playedDay and state == "upcoming")
+    frame.endButton:SetShown(editable and not playedDay and state == "ongoing")
     frame.continueButton:SetShown(BNR:canContinue(event))
-    if not editable then
-        frame.continueButton:SetPoint("LEFT", frame.teamsButton, "RIGHT", 6, 0)
-    else
+    if frame.deleteButton:IsShown() then
         frame.continueButton:SetPoint("LEFT", frame.deleteButton, "RIGHT", 6, 0)
+    elseif frame.endButton:IsShown() then
+        frame.continueButton:SetPoint("LEFT", frame.endButton, "RIGHT", 6, 0)
+    else
+        frame.continueButton:SetPoint("LEFT", frame.teamsButton, "RIGHT", 6, 0)
     end
     frame.teamsButton:SetText(BNR:canArrange(event) and "Build team" or "Team")
 end
@@ -1862,6 +1719,7 @@ function UI:openMain(eventID)
     local frame = self:buildMain()
     if eventID then
         self.selected = eventID
+        self.followSelected = true -- (the list opens the tab this raid is in)
     end
     frame:Open()
     self:refreshMain()

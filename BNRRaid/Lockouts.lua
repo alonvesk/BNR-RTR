@@ -197,6 +197,37 @@ function BNR:sendMyLockouts()
     end
 end
 
+-- 1.1.11: only who sees lockouts (in the tooltips of names: GM, officers, raid-leader ranks, the leader of a
+-- raid) asks for them and keeps the others'. Before, every login made every online member send theirs to
+-- everyone, and every member kept all of them (~21 KB) without ever seeing them. Members still send their own.
+function BNR:wantsLockouts()
+    if self.testMode then
+        return true
+    end
+    local me = self:me()
+    if not me or not self.db then
+        return false
+    end
+    if self:canPlan(me) then
+        return true
+    end
+    for _, event in pairs(self:store()) do
+        if type(event) == "table" and event.status ~= "deleted" and not self:isExpired(event) and self:isLeaderOf(event, me) then
+            return true
+        end
+    end
+    return false
+end
+
+-- "send me your lockouts" (once a session: after logging in, or when a leader opens their raid)
+function BNR:askLockouts()
+    if self.lockoutsAsked or self.testMode or not self:wantsLockouts() then
+        return
+    end
+    self.lockoutsAsked = true
+    self:send("LKQ")
+end
+
 ---------------------------------------------------------------------------
 -- Receiving
 ---------------------------------------------------------------------------
@@ -205,6 +236,9 @@ BNR.comm.LK0 = function(sender, t)
     local key = BNR:nameKey(sender)
     if not key then
         return
+    end
+    if not BNR:sameName(sender, BNR:me()) and not BNR:wantsLockouts() then
+        return -- (1.1.11) a member doesn't keep the others' lockouts: they never see them
     end
     local old = BNR.db.lockouts[key]
     if old and (old.t or 0) > t then
@@ -410,7 +444,7 @@ BNR:whenLoaded(function()
         end
         BNR.lockoutsForce = true -- the first read after login is always sent
         askGame()
-        BNR:send("LKQ")
+        BNR:askLockouts() -- (1.1.11: only GM / officers / leaders ask)
     end)
     C_Timer.NewTicker(60, function()
         local last = BNR:lastWeeklyReset()
@@ -421,5 +455,18 @@ BNR:whenLoaded(function()
         end
         BNR.lockoutWeek = last
         BNR:pruneLockouts()
+        -- (1.1.11) a member (rank known, leading no raid) drops the others' lockouts kept from before
+        local _, rankName = GetGuildInfo("player")
+        if rankName and not BNR.testMode and not BNR.lockoutsAsked then
+            BNR:askLockouts() -- (an officer whose rank wasn't known yet 8 s after logging in: asks now)
+        end
+        if rankName and not BNR.testMode and not BNR:wantsLockouts() then
+            local mine = BNR:nameKey(BNR:me() or "")
+            for key in pairs(BNR.db.lockouts) do
+                if key ~= mine then
+                    BNR.db.lockouts[key] = nil
+                end
+            end
+        end
     end)
 end)

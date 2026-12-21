@@ -1,5 +1,44 @@
 # Blades and Roses Ready to Raid (BNR RTR) - Changelog
 
+## 1.1.11
+
+- A question ("Cancel this raid?", "Don't take ...?", "Delete from the history?"...) is checked again when
+  "Yes" is pressed: if the raid was cancelled or changed meanwhile, or you can no longer do it, nothing is done
+  (a line in the chat says so). An open question whose raid went away closes by itself.
+- **Three tabs above the raid list: Upcoming / Ongoing / Ended** (in place of the "Upcoming raids" bar; the
+  "Started - kept until the weekly reset" bar is gone). Each shows how many raids it holds. The window opens on
+  Ongoing when you are in a raid running now, else on Upcoming; a raid opened from a letter or the login list
+  opens its own tab. A red "!" on a tab: a raid in it waits for your answer.
+- **A raid has three states**: upcoming, ongoing (started), ended. **"End raid"** replaces "Cancel raid" while
+  it runs (leader, officers, GM): "Played" moves it to Ended (kept until the weekly reset, Continue still there)
+  and writes the history at once; "Not played" (only in the first 4 hours: after that it ends as played) puts it
+  in History as cancelled. Both ask twice. A raid ends by itself 6 hours after the start (as played), and when it
+  is continued on another day. Nothing reopens it.
+- **"Cancel raid" asks twice** ("Sure? ... This can't be undone.").
+- **History**: played raids in a green frame, cancelled ones in red. A cancelled raid shows only "Cancelled by X"
+  (no member list). A raid already in the history as played stays played, even when someone with an older version
+  cancels it afterwards.
+- Lighter saved data and less traffic: a cancelled raid keeps only what it was and who cancelled it (no sign-ups
+  or teams: most of the saved file); only the GM, officers and raid leaders ask for everyone's lockouts after
+  logging in (members still send theirs when asked, and no longer keep everyone else's).
+- **Raid cards: the raid's picture is now the card's background**, in the raid's colour (Barrow Deeps snow blue,
+  Hyjal green, Onyxia purple-red) with its first boss faded in on the right; no small picture any more: more room
+  for the raid's name and day. Also in the raid list after logging in. The leader's name is in bold; the crown
+  (you lead it) and the person (you signed up) sit right in the top / bottom right corners, outlined in black.
+- The raid page's header, the raid letters and the raid picker of "New raid" show the head of the raid's first
+  boss. The History list shows the raid's name only (no picture).
+- While the History or a new raid is open, no tab is lit; a click on a tab goes back to the raid last open in it
+  (the back arrow still goes back page by page).
+- Who came: the leader's addon now watches the raid group for 6 hours after the start (was 4), and the raid goes
+  into History at 6 hours (when its card moves to Ended), or at once with "End raid".
+- A day continued with "Continue" goes into History at once (as played), like "End raid", without waiting 6 hours.
+- Fix: an officer pressing "Continue" on someone else's raid could not save it ("The leader must have BNR RTR
+  installed", Save greyed out) when that leader was offline or not heard from for 60 days. The raid's own leader
+  is always fine now.
+- The raid list after logging in ("Upcoming raids (N)") shows only raids that haven't started yet, and N counts
+  them (running and ended raids were listed first).
+- Ended raids show only the day and time they started (no "started ... ago"), on the card and on the raid page.
+
 ## 1.1.10
 - **Loading state in the title bar**, left of the version: "Loading data" (turning yellow arrows) while the guild
   sends you what you missed after logging in, then "Up to date" (green tick). Its tooltip: when, how many raids

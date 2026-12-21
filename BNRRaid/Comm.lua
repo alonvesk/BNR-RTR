@@ -310,11 +310,13 @@ end
 function BNR:sendEvent(event)
     local fields = { event.id, event.rev, event.host, event.time, event.raid or "", event.title or "",
         event.teams or 1, event.minGS or 0, event.status or "open", event.leader or event.host or "", event.cancelledBy or "",
-        "", event.editedBy or "" }
+        "", event.editedBy or "",
+        -- 1.1.11: ended ("End raid", played) and by whom; older versions ignore these, their status is unchanged
+        event.endedAt or 0, event.endedBy or "" }
     local note = clean(event.note or "")
     local cut
-    fields[12], cut = fitNote(note, MAX_MESSAGE - messageLength("EV", fields, 13))
-    self:send("EV", unpack(fields, 1, 13))
+    fields[12], cut = fitNote(note, MAX_MESSAGE - messageLength("EV", fields, 15))
+    self:send("EV", unpack(fields, 1, 15))
     -- the rest of the note (not when all we have is the cut one ourselves, nor for a cancelled raid)
     if cut and not event.noteCut and event.status ~= "deleted" then
         self:sendLongNote(event)
@@ -370,7 +372,7 @@ end
 ---------------------------------------------------------------------------
 -- Raids must be made by an officer: a raid whose maker isn't an officer is ignored.
 -- Anyone online may pass raids, sign-ups and team places on to a member who just logged in.
-BNR.comm.EV = function(sender, id, rev, host, t, raid, title, teams, minGS, status, leader, cancelledBy, note, editedBy)
+BNR.comm.EV = function(sender, id, rev, host, t, raid, title, teams, minGS, status, leader, cancelledBy, note, editedBy, endedAt, endedBy)
     -- Who made this change may (an officer, or a raid leader on their own raid), or the raid's maker still may.
     -- Older versions don't say who changed it: then who cancelled it, else the maker (as before).
     local hostName = BNR:normalizeName(host) or sender
@@ -392,6 +394,9 @@ BNR.comm.EV = function(sender, id, rev, host, t, raid, title, teams, minGS, stat
         editedBy = editor,
         -- cut to fit (".." at the end): the whole note comes in NT. (false, not nil: a newer copy clears it)
         noteCut = (note or ""):sub(-2) == "..",
+        -- (nil when not ended: an ended raid never opens again, so a copy without it doesn't undo it)
+        endedAt = (tonumber(endedAt) or 0) > 0 and tonumber(endedAt) or nil,
+        endedBy = (tonumber(endedAt) or 0) > 0 and (BNR:normalizeName(endedBy) or editor) or nil,
     })
     -- someone else is already sending this event to a newcomer: don't send it a second time
     local event = BNR:getEvent(id, true)

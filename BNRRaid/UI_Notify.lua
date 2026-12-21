@@ -738,7 +738,7 @@ function UI:paintNotice(preview)
         return
     end
     local kind = item.kind
-    BNR:setRaidIcon(frame.icon, event.raid)
+    BNR:setRaidHead(frame.icon, event.raid) -- (1.1.11: the first boss)
     -- the raid's own name when the title is empty
     local title = (event.title and event.title ~= "") and event.title or (BNR:raidInfo(event.raid) or {}).name or "?"
     frame.raidTitle = title
@@ -992,6 +992,11 @@ function UI:paintInlineNotice(box, event)
 end
 
 StaticPopupDialogs.BNRRAID_DECLINE = {
+    -- (not closed by itself: its "Go back" brings the letter back)
+    stillValid = function(data)
+        local event = data and BNR:getEvent(data.id)
+        return event ~= nil and event.status ~= "deleted"
+    end,
     text = "You can't come to %s?",
     button1 = "Decline",
     button2 = "Go back",
@@ -1315,7 +1320,7 @@ function UI:clearForCombat()
         self.ghost:Hide()
     end
     for _, name in ipairs({ "BNRRAID_DECLINE", "BNRRAID_CANCEL_SIGNUP", "BNRRAID_DELETE", "BNRRAID_BOTH_SPECS",
-        "BNRRAID_DOUBLE", "BNRRAID_REJECT" }) do
+        "BNRRAID_DOUBLE", "BNRRAID_REJECT", "BNRRAID_DELETE_SURE", "BNRRAID_END", "BNRRAID_END_SURE" }) do
         if StaticPopup_Hide then
             StaticPopup_Hide(name)
         end

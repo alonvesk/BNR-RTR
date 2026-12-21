@@ -27,8 +27,9 @@ local function newRaidRow(parent)
         row:SetBackdropColor(0.08, 0.06, 0.04, 0.75)
         row:SetBackdropBorderColor(0.55, 0.42, 0.24, 0.9)
     end
+    -- (1.1.11: no raid picture in the history, its name says it: only a spot the texts line up on)
     row.icon = row:CreateTexture(nil, "ARTWORK")
-    row.icon:SetSize(30, 30)
+    row.icon:SetSize(1, 30)
     row.icon:SetPoint("LEFT", 6, 0)
     row.title = BNR:newText(row, "GameFontNormal")
     row.title:SetPoint("TOPLEFT", row.icon, "TOPRIGHT", 8, 0)
@@ -79,7 +80,7 @@ function UI:buildHistoryPage()
     page.info:SetPoint("RIGHT", 0, 0)
     page.info:SetJustifyH("LEFT")
     page.info:SetTextColor(0.85, 0.82, 0.7)
-    page.info:SetText("The leader's addon notes who is in the raid group while the raid runs. 4 hours after the start the raid shows up here.")
+    page.info:SetText("The leader's addon notes who is in the raid group while the raid runs. When the raid ends (End raid, or 6 hours after the start) it shows up here.")
     local list = Style:inset(page)
     list:SetPoint("TOPLEFT", 0, -70)
     list:SetPoint("BOTTOMRIGHT", 0, 0)
@@ -104,7 +105,6 @@ function UI:showHistory()
         row:ClearAllPoints()
         row:SetPoint("TOPLEFT", 0, -(index - 1) * ROW_H)
         row.entry = entry
-        BNR:setRaidIcon(row.icon, entry.raid)
         row.title:SetText((entry.title or BNR:raidInfo(entry.raid).name)
             .. (entry.autoRemoved and ("   |cffff9933" .. T("Removed at the weekly reset") .. "|r") or ""))
         row.sub:SetText(("%s %s   %s %s   %s %s"):format(BNR:dayText(entry.time or 0), BNR:clockText(entry.time or 0),
@@ -114,6 +114,16 @@ function UI:showHistory()
             row.count:SetText("|cffff4040" .. T("Cancelled by %s"):format(entry.cancelledBy) .. "|r")
         else
             row.count:SetText(unknown and ("|cff909090" .. T("not tracked") .. "|r") or T("%d came"):format(came) .. ("  |cffb0b0b0(%s %d)|r"):format(T("team"), planned))
+        end
+        -- 1.1.11: played = green frame and tint, cancelled = red (the text says it too)
+        if row.SetBackdropColor then
+            if entry.cancelledBy then
+                row:SetBackdropColor(0.2, 0.04, 0.04, 0.8)
+                row:SetBackdropBorderColor(0.85, 0.22, 0.2, 0.95)
+            else
+                row:SetBackdropColor(0.04, 0.15, 0.05, 0.8)
+                row:SetBackdropBorderColor(0.3, 0.8, 0.3, 0.95)
+            end
         end
         row:Show()
     end
@@ -125,6 +135,10 @@ function UI:showHistory()
 end
 
 StaticPopupDialogs.BNRRAID_DELETE_HISTORY = {
+    stillValid = function(id)
+        return BNR:canDeleteHistory(BNR:historyStore()[id or ""])
+    end,
+    closeWhenInvalid = true,
     text = "", button1 = "Delete", button2 = "Cancel",
     OnAccept = function(_, id)
         local entry = BNR:historyStore()[id or ""]
@@ -192,8 +206,8 @@ end
 function UI:buildHistoryDetailPage()
     local page = CreateFrame("Frame", nil, self.main.pageHost)
     self:pageHeader(page, "Raid history")
-    page.icon = page:CreateTexture(nil, "ARTWORK")
-    page.icon:SetSize(36, 36)
+    page.icon = page:CreateTexture(nil, "ARTWORK") -- (1.1.11: no picture, a spot to line up on)
+    page.icon:SetSize(1, 36)
     page.icon:SetPoint("TOPLEFT", 2, -38)
     page.info = BNR:newText(page, "GameFontHighlight")
     page.info:SetPoint("TOPLEFT", page.icon, "TOPRIGHT", 10, -2)
@@ -247,7 +261,6 @@ function UI:showHistoryDetail(id)
     if not page or not entry then
         return
     end
-    BNR:setRaidIcon(page.icon, entry.raid)
     page.heading:SetText(entry.title or BNR:raidInfo(entry.raid).name)
     page.info:SetText(("%s %s   %s %s   %s %s"):format(BNR:dayText(entry.time or 0), BNR:clockText(entry.time or 0),
         T("Made by:"), entry.host or "-", T("Leader:"), entry.leader or "-")
@@ -255,15 +268,14 @@ function UI:showHistoryDetail(id)
     local planned, came, unknown = BNR:historyCounts(entry)
     if entry.cancelledBy then
         page.summary:SetText("|cffff4040" .. T("Cancelled by %s"):format(entry.cancelledBy) .. "|r"
-            .. (entry.cancelledAt and ("  |cffb0b0b0(" .. BNR:dayText(entry.cancelledAt) .. " " .. BNR:clockText(entry.cancelledAt) .. ")|r") or "")
-            .. "   " .. T("%d were in the team"):format(planned))
+            .. (entry.cancelledAt and ("  |cffb0b0b0(" .. BNR:dayText(entry.cancelledAt) .. " " .. BNR:clockText(entry.cancelledAt) .. ")|r") or ""))
     else
         page.summary:SetText(unknown and T("Nobody tracked this raid's group (the leader wasn't online).")
             or T("%d came, %d in the team"):format(came, planned))
     end
 
     local list = {}
-    for key, member in pairs(entry.members) do
+    for key, member in pairs(entry.cancelledBy and {} or entry.members) do -- (a cancelled raid: no list, 1.1.11)
         member.key = key
         table.insert(list, member)
     end

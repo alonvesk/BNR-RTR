@@ -2,7 +2,7 @@
 local ADDON_NAME, BNR = ...
 _G.BNRRaidPlanner = BNR
 
-BNR.version = "1.1.10"
+BNR.version = "1.1.11"
 BNR.prefix = "BNRRaid"
 BNR.MEDIA = "Interface\\AddOns\\" .. ADDON_NAME .. "\\Media\\"
 BNR.EMBLEM = BNR.MEDIA .. "Emblem"
@@ -520,13 +520,18 @@ end
 ---------------------------------------------------------------------------
 -- Startup
 ---------------------------------------------------------------------------
+-- The saved data (a build of its own may keep it elsewhere)
+function BNR:loadSaved()
+    BNRRaidDB = BNRRaidDB or {}
+    return BNRRaidDB
+end
 BNR:on("ADDON_LOADED", function(name)
     if name ~= ADDON_NAME then
         return
     end
-    BNRRaidDB = BNRRaidDB or {}
-    copyDefaults(BNRRaidDB, BNR.defaults)
-    BNR:setupGuildData(BNRRaidDB, copyDefaults)
+    local saved = BNR:loadSaved()
+    copyDefaults(saved, BNR.defaults)
+    BNR:setupGuildData(saved, copyDefaults)
     BNR:pruneCache()
     if BNR.db.settings.startWarnMinutes == 15 then
         BNR.db.settings.startWarnMinutes = 30
