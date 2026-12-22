@@ -2,7 +2,7 @@
 local ADDON_NAME, BNR = ...
 _G.BNRRaidPlanner = BNR
 
-BNR.version = "1.1.11"
+BNR.version = "1.1.12"
 BNR.prefix = "BNRRaid"
 BNR.MEDIA = "Interface\\AddOns\\" .. ADDON_NAME .. "\\Media\\"
 BNR.EMBLEM = BNR.MEDIA .. "Emblem"

@@ -92,6 +92,9 @@ local function newCard(parent, width)
         end
         local lines = UI.specLines and UI.specLines(entry) or {}
         table.insert(lines, { T("iLvl %d  -  GS %d"):format(entry.ilvl or 0, entry.gs or 0), 1, 1, 1 })
+        if UI.addWearingLine then
+            UI.addWearingLine(lines, entry)
+        end
         table.insert(lines, { BNR:stateText(BNR:stateOf(event(), entry)), 1, 1, 1 })
         if entry.guest then
             table.insert(lines, { "|TInterface\\DialogFrame\\UI-Dialog-Icon-AlertNew:14:14|t " .. T("Not in the guild"), 1, 0.7, 0.1 })
@@ -491,7 +494,7 @@ function UI:refreshTeams()
         UI:resetPages()
         return
     end
-    local manage = BNR:canManage(ev)
+    local manage = BNR:canManageNow(ev) -- (1.1.12: an ended raid is view-only, for everyone)
     local size = BNR:raidSize(ev)
     local teams = BNR:teamCount(ev)
     if page.teamTab > teams then
@@ -502,7 +505,9 @@ function UI:refreshTeams()
     page.info:SetText(("%s  |cffb0b0b0%s|r"):format(BNR:whenText(ev.time), BNR:countdown(ev.time))
         .. ((ev.minGS or 0) > 0 and ("   |cffffd040" .. T("Min GS: %d") .. "|r"):format(ev.minGS) or ""))
     local hint
-    if manage then
+    if BNR:isLocked(ev) then
+        hint = T("Raid ended: view only. The team can't be changed any more.")
+    elseif manage then
         hint = teams > 1 and T("Drag names onto a column or a tab. Each team holds %d players."):format(size)
             or T("Drag names between the columns. The team holds %d players."):format(size)
     elseif teams > 1 and BNR:leaderTeam(ev, BNR:me()) then
@@ -769,7 +774,7 @@ function UI:cardMenu(card)
     local team = BNR:teamOf(ev, entry.name)
     local options = {}
     local teams = BNR:teamCount(ev)
-    local manage = BNR:canManage(ev)
+    local manage = BNR:canManageNow(ev)
     local leader = BNR:isLeaderOf(ev, entry.name)
     -- officers: any team; a team's leader: their own team only
     for index = 1, teams do

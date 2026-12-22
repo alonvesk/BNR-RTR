@@ -1258,12 +1258,32 @@ function UI:nudgeMini()
     end)
 end
 
+-- (1.1.12, user 22 Dec) the open letter folds by itself once its question is gone: I cancelled my sign-up,
+-- the leader took the question back, the raid was cancelled or has started, I answered somewhere else, I'm
+-- no longer on the bench. Just closed: no answer is sent, the next letter (if any) comes.
+function UI:dropStaleNotice()
+    local letter, item = self.notice, self.noticeShowing
+    if not letter or not item or not letter:IsShown() or letter.animating or stillTrue(item) then
+        return
+    end
+    letter.confirming = nil
+    letter:Hide()
+    self.noticeShowing = nil
+    self.noticeDone = (self.noticeDone or 0) + 1
+    self:updateMini()
+    C_Timer.After(0.3, function()
+        UI:showNextNotice()
+    end)
+end
+
 BNR:onRefresh(function()
+    UI:dropStaleNotice()
     UI:updateMini() -- answered on the raid page, or the raid has started: the small letter goes
 end)
 
 BNR:whenLoaded(function()
     C_Timer.NewTicker(60, function()
+        UI:dropStaleNotice() -- (the raid has started)
         UI:updateMini()
         UI:nudgeMini()
     end)

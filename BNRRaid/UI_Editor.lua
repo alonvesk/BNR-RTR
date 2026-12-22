@@ -47,9 +47,9 @@ local function stepper(parent, width, onStep)
 end
 
 -- "15/40" right of a box: letters used of the most it takes (orange near the end, red when full)
-local function letterCounter(parent, box, most)
+local function letterCounter(parent, box, most, anchor)
     local text = BNR:newText(parent, "GameFontDisableSmall")
-    text:SetPoint("LEFT", box, "RIGHT", 8, 0)
+    text:SetPoint("LEFT", anchor or box, "RIGHT", 8, 0)
     text:SetJustifyH("LEFT")
     local function update()
         local value = box:GetText() or ""
@@ -661,11 +661,38 @@ function UI:buildEditorPage()
     local noteLabel = label(page, "Note")
     noteLabel:SetPoint("TOPLEFT", dayLabel, "BOTTOMLEFT", 0, -52)
     page.noteLabel = noteLabel
-    page.noteBox = editBox(page, 420, 120)
-    page.noteBox:SetPoint("TOPLEFT", noteLabel, "BOTTOMLEFT", 6, -4)
-    page.noteCount = letterCounter(page, page.noteBox, 120)
+    -- (1.1.12, user 22 Dec) twice as tall: two lines, the text wraps. Still one line of text for the guild:
+    -- Enter leaves the box, a line break (pasted) becomes a space.
+    local noteFrame = CreateFrame("Frame", nil, page, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    noteFrame:SetSize(426, 44)
+    noteFrame:SetPoint("TOPLEFT", noteLabel, "BOTTOMLEFT", 0, -4)
+    if noteFrame.SetBackdrop then
+        noteFrame:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 12,
+                                insets = { left = 3, right = 3, top = 3, bottom = 3 } })
+        noteFrame:SetBackdropColor(0, 0, 0, 0.6)
+        noteFrame:SetBackdropBorderColor(0.6, 0.5, 0.3, 1)
+    end
+    page.noteBox = CreateFrame("EditBox", nil, noteFrame)
+    page.noteBox:SetPoint("TOPLEFT", 8, -5)
+    page.noteBox:SetPoint("BOTTOMRIGHT", -8, 5)
+    page.noteBox:SetMultiLine(true)
+    page.noteBox:SetAutoFocus(false)
+    page.noteBox:SetMaxLetters(120)
+    page.noteBox:SetFontObject("BNRRP_ChatFontNormal")
+    page.noteBox:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    page.noteBox:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+    page.noteBox:SetScript("OnTextChanged", function(self) -- (the letter counter hooks on after it)
+        local text = self:GetText() or ""
+        if text:find("[\r\n]") then
+            self:SetText((text:gsub("[\r\n]+", " ")))
+        end
+    end)
+    noteFrame:EnableMouse(true)
+    noteFrame:SetScript("OnMouseDown", function() page.noteBox:SetFocus() end) -- (a click anywhere in it)
+    page.noteFrame = noteFrame
+    page.noteCount = letterCounter(page, page.noteBox, 120, noteFrame)
     local noteHint = BNR:newText(page, "GameFontDisableSmall")
-    noteHint:SetPoint("TOPLEFT", page.noteBox, "BOTTOMLEFT", -6, -3)
+    noteHint:SetPoint("TOPLEFT", noteFrame, "BOTTOMLEFT", 0, -3)
     noteHint:SetText("Example: Bring fire resistance. Meet at the BRD entrance.")
 
     page.teamsInfo = BNR:newText(page, "GameFontHighlightSmall")
@@ -1148,7 +1175,7 @@ function UI:saveEditor()
                 leader = page.leaderLocked and BNR:me() or typedLeader(page),
                 teams = page.leaderLocked and nil or page.teamCount,
                 leaders = (not page.leaderLocked) and chosenLeaders(page) or nil,
-                note = strtrim(page.noteBox:GetText() or ""),
+                note = strtrim(((page.noteBox:GetText() or ""):gsub("[\r\n]+", " "))),
                 continues = before and before.id or nil,
             })
             first = first or dayEvent
@@ -1170,7 +1197,7 @@ function UI:saveEditor()
         leader = page.leaderLocked and ((page.eventID and BNR:leaderOf(BNR:getEvent(page.eventID))) or BNR:me()) or typedLeader(page),
         teams = page.leaderLocked and nil or page.teamCount,
         leaders = (not page.leaderLocked) and chosenLeaders(page) or nil,
-        note = strtrim(page.noteBox:GetText() or ""),
+        note = strtrim(((page.noteBox:GetText() or ""):gsub("[\r\n]+", " "))),
         continues = (not page.eventID) and page.continueFrom or nil,
     })
     local source = (not page.eventID) and page.continueFrom and BNR:getEvent(page.continueFrom)

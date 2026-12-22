@@ -200,6 +200,54 @@ function BNR:isEnded(event)
     return made ~= nil and made > (event.time or 0)
 end
 
+-- 1.1.12: an ended raid is read-only for everyone (GM / officers / leaders too): no sign-up, spec, note, team,
+-- take-off. Only "Continue" is left. (History is taken when the raid ends: a change after it would only make the
+-- raid page disagree with History, or leak into it when a leader's addon writes it late.)
+function BNR:isLocked(event)
+    return event ~= nil and self:raidState(event) == "ended"
+end
+
+-- when the raid ended: "End raid", else 6 hours after the start, else when a later day was made with "Continue"
+-- after it started (the earliest of these). nil: no start time.
+function BNR:endMoment(event)
+    local start = event and event.time or 0
+    if start <= 0 then
+        return nil
+    end
+    local moment = start + ONGOING
+    if event.endedAt and event.endedAt < moment then
+        moment = event.endedAt
+    end
+    local later = self:continuedBy(event)
+    local made = later and self:createdAt(later)
+    if made and made > start and made < moment then
+        moment = made
+    end
+    return moment
+end
+
+-- a copy (sign-up / team place) stamped after the raid ended: dropped (an older version still lets people change
+-- an ended raid). A change made before the end that arrives late is still taken.
+function BNR:changedAfterEnd(event, t)
+    if not event or (event.rev or 0) == 0 then
+        return false -- (a shell waiting for its raid: nothing known yet)
+    end
+    local moment = self:endMoment(event)
+    return moment ~= nil and moment <= self:now() and (tonumber(t) or 0) > moment
+end
+
+-- A copy dropped above is remembered (key and stamp), and counted in this raid's digest (eventDigest): whoever
+-- kept it (1.1.11) then doesn't see me as missing something and doesn't send the whole raid at every login.
+-- kind: "s" sign-up, "a" team place. Small, and goes with the raid.
+function BNR:noteLate(event, kind, key, t)
+    event.late = event.late or {}
+    local id = kind .. ":" .. key
+    t = tonumber(t) or 0
+    if (event.late[id] or 0) < t then
+        event.late[id] = t
+    end
+end
+
 -- "upcoming" / "ongoing" / "ended" ("cancelled" for a cancelled raid)
 function BNR:raidState(event)
     if not event or event.status == "deleted" or event.status == "cancelled" then
@@ -485,6 +533,9 @@ end
 
 -- may invite this team into the group and give its leader the lead: who arranges, and that team's leader
 function BNR:canLeadTeam(event, team)
+    if self:isLocked(event) then
+        return false
+    end
     if self:canManage(event) then
         return true
     end
@@ -495,11 +546,22 @@ end
 -- Leaders of a raid of several teams work on the shared lists (ask to confirm, bench) and on their own
 -- team; the other teams are their leaders' (and the officers').
 function BNR:canArrange(event)
+    if self:isLocked(event) then
+        return false
+    end
     return self:canManage(event) or (event ~= nil and self:leaderTeam(event, self:me()) ~= nil)
+end
+
+-- canManage, but not on an ended raid (what the team window and the sign-up list may change)
+function BNR:canManageNow(event)
+    return self:canManage(event) and not self:isLocked(event)
 end
 
 -- may move this person: who arranges, or a team's leader when the person isn't in another team (nor a leader)
 function BNR:canMovePerson(event, name)
+    if self:isLocked(event) then
+        return false
+    end
     if self:canManage(event) then
         return true
     end
@@ -513,6 +575,9 @@ end
 
 -- may move this person there: a team's leader only to their own team or the shared lists
 function BNR:canMoveTo(event, name, team)
+    if self:isLocked(event) then
+        return false
+    end
     if self:canManage(event) then
         return true
     end
@@ -682,7 +747,8 @@ function BNR:refreshMySignups()
         local entry = self:mySignup(event)
         if entry and entry.status ~= "cancelled" and (event.time or 0) > now then
             local changed = false
-            if gear and (entry.ilvl ~= gear.ilvl or entry.gs ~= gear.gs) then
+            -- 1.1.12: the highest GS since signing up stays (gear for another spec, a fishing pole...: no drop)
+            if gear and (gear.gs or 0) > (entry.gs or 0) then
                 entry.ilvl, entry.gs = gear.ilvl, gear.gs
                 changed = true
             end
@@ -724,7 +790,7 @@ function BNR:checkMyLeads()
     local me = self:me()
     for _, event in ipairs(self:eventList()) do
         local entry = self:mySignup(event)
-        if entry and entry.autoLeader and self:isLeaderOf(event, me) then
+        if entry and entry.autoLeader and self:isLeaderOf(event, me) and not self:isLocked(event) then
             local class, spec, role = self:mySpec()
             local gear = self.db.gear[self:nameKey(me) or ""]
             entry.autoLeader = nil
@@ -763,6 +829,7 @@ function BNR:slimCancelled(event)
     end
     event.signups, event.assign = {}, {}
     event.note, event.noteCut = nil, nil
+    event.late = nil
 end
 
 local function slimmed(event)
@@ -778,7 +845,7 @@ end
 
 local function updateMine(event, change)
     local me = BNR:me()
-    if not me or not event then
+    if not me or not event or BNR:isLocked(event) then
         return
     end
     local key = me:lower()
@@ -791,6 +858,7 @@ local function updateMine(event, change)
     end
     entry.t = nextStamp(entry.t)
     local keptSpec, keptOffSpec, keptRole, keptOffRole = entry.spec, entry.offSpec, entry.role, entry.offRole
+    local keptStatus, keptGS, keptIlvl = entry.status, entry.gs or 0, entry.ilvl or 0
     entry.class, entry.spec = class, spec
     entry.ilvl, entry.gs = gear and gear.ilvl or 0, gear and gear.gs or 0
     change(entry)
@@ -825,6 +893,13 @@ local function updateMine(event, change)
         end
     end
     entry.pickedSpec, entry.pickedOffSpec = nil, nil
+    -- 1.1.12: the highest GS since signing up stays, unless this starts over: a new sign-up (first, or after
+    -- cancelling) or another role / spec (other gear then)
+    local fresh = keptStatus == nil or keptStatus == "cancelled" or entry.status == "cancelled"
+    local otherSpec = entry.role ~= keptRole or (keptSpec ~= nil and entry.spec ~= keptSpec)
+    if not fresh and not otherSpec and keptGS > (entry.gs or 0) then
+        entry.gs, entry.ilvl = keptGS, keptIlvl
+    end
     event.signups[key] = entry
     BNR:sendSignup(event, entry)
     BNR:refreshAll()
@@ -866,6 +941,9 @@ function BNR:changeSignup(event, role, note, offRole, spec, offSpec)
 end
 
 function BNR:signUp(event, role, note, offRole, spec, offSpec)
+    if self:isLocked(event) then
+        return -- (1.1.12) ended: read-only
+    end
     local old = self:mySignup(event)
     local place = self:placeOf(event, self:me())
     if place and place.team == self.REJECTED then
@@ -936,7 +1014,7 @@ end
 
 local function takeOff(event, name, team, note)
     local key = BNR:nameKey(name)
-    if not key then
+    if not key or BNR:isLocked(event) then
         return
     end
     event.assign = event.assign or {}
@@ -1216,6 +1294,9 @@ end
 
 -- the "-" on someone asked who hasn't answered: gone again, as if never asked (they can be asked again)
 function BNR:takeBackAsk(event, name)
+    if self:isLocked(event) then
+        return
+    end
     local entry = event.signups[self:nameKey(name) or ""]
     if entry then
         entry.status = "cancelled"
@@ -1238,7 +1319,7 @@ local function leaderStays(event)
 end
 
 function BNR:cancelSignup(event)
-    if leaderStays(event) then
+    if self:isLocked(event) or leaderStays(event) then
         return
     end
     updateMine(event, function(entry)
@@ -1386,8 +1467,8 @@ end
 ---------------------------------------------------------------------------
 local function setPlace(event, name, team)
     local key = BNR:nameKey(name)
-    if not key then
-        return
+    if not key or BNR:isLocked(event) then
+        return -- (1.1.12) an ended raid's team stays as it was
     end
     event.assign = event.assign or {}
     local place = event.assign[key] or { name = name }
@@ -1499,6 +1580,9 @@ end
 
 -- Move a member: 0 = not placed, 1 = the team, 9 = bench. Returns false when the team is full.
 function BNR:assign(event, name, team)
+    if self:isLocked(event) then
+        return false
+    end
     local leads = self:leaderTeam(event, name)
     if leads and team ~= leads and self:teamOf(event, name) == leads then
         local text = BNR.TC(BNR.T("The leader stays in the team."))
@@ -1587,6 +1671,9 @@ end
 -- targets: { tanks, healers, dps } from the Auto-fill window. Each role gets exactly up to its number
 -- (highest GearScore first); places nobody fits stay open.
 function BNR:autoFill(event, targets)
+    if self:isLocked(event) then
+        return 0, 0, 0
+    end
     local size = self:raidSize(event)
     local teams = self:teamCount(event)
     local chosenTargets = targets ~= nil
@@ -1687,6 +1774,9 @@ function BNR:autoFill(event, targets)
 end
 
 function BNR:clearTeams(event)
+    if self:isLocked(event) then
+        return
+    end
     for _, place in pairs(event.assign or {}) do
         -- every team goes back to the confirmed members (they keep their yes; the bench keeps its mark)
         if self:isTeam(event, place.team) and not self:isLeaderOf(event, place.name) then
@@ -1763,6 +1853,10 @@ function BNR:mergeSignup(id, incoming)
     if slimmed(event) then
         return -- (1.1.11) a cancelled raid keeps no sign-ups
     end
+    if self:changedAfterEnd(event, incoming.t) then
+        self:noteLate(event, "s", key, incoming.t)
+        return -- (1.1.12) changed after the raid ended (an older version): the ended raid stays as it was
+    end
     local old = event.signups[key]
     if old and (old.t or 0) >= incoming.t then
         -- older copy: only its answer can be newer
@@ -1773,6 +1867,13 @@ function BNR:mergeSignup(id, incoming)
         return
     end
     keepAnswer(incoming, old)
+    -- 1.1.12: the highest GS since signing up stays, also when the sender's version (1.1.11 or older) sends a
+    -- lower one (other gear, a fishing pole). Starts over after cancelling, or with another role / spec.
+    if old and old.status ~= "cancelled" and incoming.status ~= "cancelled"
+        and old.role == incoming.role and (old.spec == nil or incoming.spec == nil or old.spec == incoming.spec)
+        and (old.gs or 0) > (incoming.gs or 0) then
+        incoming.gs, incoming.ilvl = old.gs, old.ilvl
+    end
     event.signups[key] = incoming
     self:syncHeard(id)
     if self.applySignupNote and self.signupNoteWait[id .. "|" .. key] then
@@ -1789,6 +1890,10 @@ function BNR:mergeAssign(id, name, incoming)
     local event = shell(id)
     if slimmed(event) then
         return -- (1.1.11) a cancelled raid keeps no team places
+    end
+    if self:changedAfterEnd(event, incoming.t) then
+        self:noteLate(event, "a", key, incoming.t)
+        return -- (1.1.12) as mergeSignup
     end
     local old = event.assign[key]
     if old and (old.t or 0) == incoming.t and old.team == incoming.team and not old.inv and incoming.inv then
@@ -2139,7 +2244,7 @@ end
 -- Leader: change the role of someone they added from the group (the others pick their own role)
 function BNR:setRole(event, name, role)
     local entry = event.signups[self:nameKey(name) or ""]
-    if not entry or entry.role == role or not (entry.fromGroup or entry.autoLeader or self:sameName(entry.name, self:me())) then
+    if self:isLocked(event) or not entry or entry.role == role or not (entry.fromGroup or entry.autoLeader or self:sameName(entry.name, self:me())) then
         return
     end
     entry.role = role
@@ -2150,7 +2255,7 @@ end
 
 function BNR:addGroupToTeam(event, quiet, team)
     team = team or 1
-    if not IsInGroup() or not event or not event.signups then
+    if not IsInGroup() or not event or not event.signups or self:isLocked(event) then
         return 0, 0
     end
     local size = self:raidSize(event)

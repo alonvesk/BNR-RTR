@@ -65,12 +65,16 @@ end
 -- Sign-up rows (right). Leader / officers get two buttons at the end of each row:
 --   [+] add to the team (or [-] take out),  [bench] put on the bench (or take off it)
 ---------------------------------------------------------------------------
+local SPEC_SCALE = 0.78 -- the round specs in the sign-up form (1.1.12: smaller)
+
+-- (1.1.12, user 22 Dec) a Note column after the name: a note icon, its tooltip shows the note
 local COLUMNS = {
-    { key = "name", title = "Name", x = 26, w = 126 },
-    { key = "spec", title = "Spec", x = 184, w = 98 },
-    { key = "ilvl", title = "iLvl", x = 280, w = 30 },
-    { key = "gs", title = "GS", x = 314, w = 40 },
-    { key = "status", title = "Status", x = 382, w = 100 },
+    { key = "name", title = "Name", x = 26, w = 138 },
+    { key = "note", title = "Note", x = 162, w = 40, icon = true },
+    { key = "spec", title = "Spec", x = 214, w = 98 },
+    { key = "ilvl", title = "iLvl", x = 310, w = 30 },
+    { key = "gs", title = "GS", x = 344, w = 40 },
+    { key = "status", title = "Status", x = 412, w = 110 },
 }
 
 -- bench / standby: the pocket watch icon ("waiting for a place"); in color when the member is on the bench
@@ -216,18 +220,48 @@ local function newRow(parent)
     row.role:SetSize(16, 16)
     row.role:SetPoint("LEFT", 4, 0)
     row.dot = row:CreateTexture(nil, "OVERLAY")
-    row.dot:SetPoint("LEFT", 170, 0)
+    row.dot:SetPoint("LEFT", 200, 0)
     row.inGroup = UI.groupCheck(row)
-    row.inGroup:SetPoint("LEFT", 154, 0)
+    row.inGroup:SetPoint("LEFT", 184, 0)
     row.texts = {}
     for _, column in ipairs(COLUMNS) do
-        local text = BNR:newText(row, "GameFontHighlightSmall")
-        text:SetPoint("LEFT", column.x, 0)
-        text:SetWidth(column.w)
-        text:SetJustifyH((column.key == "ilvl" or column.key == "gs") and "RIGHT" or "LEFT")
-        text:SetWordWrap(false)
-        row.texts[column.key] = text
+        if not column.icon then
+            local text = BNR:newText(row, "GameFontHighlightSmall")
+            text:SetPoint("LEFT", column.x, 0)
+            text:SetWidth(column.w)
+            text:SetJustifyH((column.key == "ilvl" or column.key == "gs") and "RIGHT" or "LEFT")
+            text:SetWordWrap(false)
+            row.texts[column.key] = text
+        end
     end
+    -- the note: a paper icon (the game's guild-note one), its tooltip right at it
+    row.noteIcon = CreateFrame("Button", nil, row)
+    row.noteIcon:SetSize(16, 16)
+    row.noteIcon:SetPoint("LEFT", 166, 0)
+    row.noteIcon.icon = row.noteIcon:CreateTexture(nil, "ARTWORK")
+    row.noteIcon.icon:SetAllPoints()
+    row.noteIcon.icon:SetTexture("Interface\\Buttons\\UI-GuildButton-PublicNote-Up")
+    row.noteIcon:SetScript("OnEnter", function(self)
+        if self.note then
+            BNR:showTip(self, "ANCHOR_RIGHT", T("Note"), { { self.note, 1, 1, 1, true } })
+        end
+    end)
+    row.noteIcon:SetScript("OnLeave", function() BNR:hideTip() end)
+    -- (a click on the icon is the row's: right-click menu, double-click to see the gear)
+    row.noteIcon:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    row.noteIcon:SetScript("OnClick", function(_, button)
+        local click = row:GetScript("OnClick")
+        if click then
+            click(row, button)
+        end
+    end)
+    row.noteIcon:SetScript("OnDoubleClick", function()
+        local click = row:GetScript("OnDoubleClick")
+        if click then
+            click(row)
+        end
+    end)
+    row.noteIcon:Hide()
     row.add = smallButton(row, function(self)
         local event = BNR:getEvent(UI.selected)
         local entry = self.row and self.row.entry
@@ -240,7 +274,7 @@ local function newRow(parent)
             BNR:assign(event, entry.name, BNR:teamOf(event, entry.name) == 0 and BNR.INVITED or 0)
         end
     end)
-    row.add:SetPoint("RIGHT", -28, 0)
+    row.add:SetPoint("RIGHT", -4, 0) -- (1.1.12: the last column narrower; the bench button is not shown here)
     UI.drawPlus(row.add)
     row.add.row = row
     row.bench = smallButton(row, function(self)
@@ -271,7 +305,7 @@ local function newRow(parent)
             UI:showGearWindow(row.entry)
         end
     end)
-    row.look:SetPoint("LEFT", 360, 0)
+    row.look:SetPoint("LEFT", 390, 0)
 
     row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
     row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
@@ -292,6 +326,7 @@ local function newRow(parent)
         end
         local lines = UI.specLines(entry)
         table.insert(lines, { T("iLvl %d  -  GS %d"):format(entry.ilvl or 0, entry.gs or 0), 1, 1, 1 })
+        UI.addWearingLine(lines, entry)
         if entry.note and entry.note ~= "" then
             table.insert(lines, { "\"" .. entry.note .. "\"", 0.8, 0.8, 0.6, true })
         end
@@ -327,6 +362,16 @@ local function newRow(parent)
     return row
 end
 
+-- 1.1.12: the list shows the highest GS since signing up; when the gear worn now (last heard) scores lower,
+-- a grey line says so ("Wearing now: GS 750")
+function UI.addWearingLine(lines, entry)
+    local gear = entry and BNR.db.gear[BNR:nameKey(entry.name) or ""]
+    local now = gear and tonumber(gear.gs) or 0
+    if now > 0 and now < (entry.gs or 0) then
+        table.insert(lines, { T("Wearing now: GS %d"):format(now), 0.7, 0.7, 0.7 })
+    end
+end
+
 -- the other sign-ups of a name; an error here must never stop the list from showing (it says it once)
 -- the other raids someone is going to (this raid again this week / another at the same time): tooltip lines and how many
 function UI.otherSignupInfo(event, name)
@@ -338,23 +383,9 @@ function UI.otherSignupInfo(event, name)
             table.insert(lines, { "  " .. BNR:otherSignupLine(item), 1, 1, 1 })
         end
     end
-    local clash = {}
-    for _, item in ipairs(sameTime) do
-        local listed = false
-        for _, raid in ipairs(sameRaid) do
-            listed = listed or raid.event == item.event
-        end
-        if not listed then
-            table.insert(clash, item)
-        end
-    end
-    if #clash > 0 then
-        table.insert(lines, { T("Another raid at the same time:"), 1, 0.4, 0.4 })
-        for _, item in ipairs(clash) do
-            table.insert(lines, { "  " .. BNR:otherSignupLine(item), 1, 1, 1 })
-        end
-    end
-    return lines, #sameRaid + #clash
+    -- (1.1.12, user 22 Dec: "another raid at the same time" dropped from the tooltips and the warning count, too
+    -- busy; signing up yourself still asks first - UI.doubleSignupText)
+    return lines, #sameRaid
 end
 
 function UI.safeOtherSignups(event, name)
@@ -380,18 +411,14 @@ local function paintRow(row, entry, event, index, manage)
     local state = BNR:stateOf(event, entry)
     local cancelled = state == "cancelled"
     local crown = BNR:isLeaderOf(event, entry.name) and "|TInterface\\GroupFrame\\UI-Group-LeaderIcon:12:12|t " or ""
-    local sameRaid, sameTime = UI.safeOtherSignups(event, entry.name)
-    local others = #sameRaid
-    for _, item in ipairs(sameTime) do
-        local counted = false
-        for _, raid in ipairs(sameRaid) do
-            counted = counted or raid.event == item.event
-        end
-        others = others + (counted and 0 or 1)
-    end
+    local sameRaid = UI.safeOtherSignups(event, entry.name)
+    local others = #sameRaid -- (1.1.12: this raid again this week only; the same time no more)
     local warning = (others > 0 and state ~= "cancelled" and state ~= "declined")
         and (" |TInterface\\DialogFrame\\UI-Dialog-Icon-AlertNew:14:14|t|cffff9040" .. others .. "|r") or ""
     row.texts.name:SetText(crown .. BNR:colorName(entry.name, entry.class) .. warning)
+    local note = entry.note and entry.note ~= "" and entry.note or nil
+    row.noteIcon.note = note
+    row.noteIcon:SetShown(note ~= nil)
     UI.setOnlineDot(row.dot, BNR:isOnline(entry.name))
     row.inGroup:SetShown(BNR:inMyGroup(entry.name))
     row.texts.spec:SetText(UI.specColumnText(entry))
@@ -636,10 +663,21 @@ function UI:buildMain()
     right:SetAllPoints()
     frame.right = right
     UI.pages.detail = right
+    -- 1.1.12: two tabs (UI_RaidTabs.lua) under the header: "Raid info" (note, where the sign-ups stand),
+    -- "Sign-ups" (your sign-up and the list). The header (picture, name, day, leader) and the bottom buttons
+    -- stay on "right": both tabs show them (user, 21 Dec).
+    local info, signupPane = UI:buildDetailTabs(frame, right)
 
-    local iconHolder = CreateFrame("Frame", nil, right, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    -- the header in its own framed box (user, 21 Dec)
+    local head = Style:inset(right)
+    head:SetPoint("TOPLEFT", 0, 0)
+    head:SetPoint("RIGHT", 0, 0)
+    head:SetHeight(UI.HEAD_BOX_H)
+    frame.headBox = head
+    UI:buildHeadArt(frame, head) -- (UI_RaidTabs.lua) the raid card's picture behind it, the boss in the middle
+    local iconHolder = CreateFrame("Frame", nil, head, BackdropTemplateMixin and "BackdropTemplate" or nil)
     iconHolder:SetSize(48, 48)
-    iconHolder:SetPoint("TOPLEFT", 0, 0)
+    iconHolder:SetPoint("LEFT", 6, 0)
     if iconHolder.SetBackdrop then
         iconHolder:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 10,
                                  insets = { left = 2, right = 2, top = 2, bottom = 2 } })
@@ -650,13 +688,24 @@ function UI:buildMain()
     frame.raidIcon:SetPoint("TOPLEFT", 3, -3)
     frame.raidIcon:SetPoint("BOTTOMRIGHT", -3, 3)
 
-    frame.raidTitle = BNR:newText(right, "GameFontNormalLarge")
-    frame.raidTitle:SetPoint("TOPLEFT", iconHolder, "TOPRIGHT", 10, -2)
+    frame.raidTitle = BNR:newText(head, "GameFontNormalLarge")
+    -- (1.1.12: the header is the picture and the name only, the name in the middle of the picture's height;
+    -- day, time and leader are in the "Raid info" box)
+    frame.raidTitle:SetPoint("LEFT", iconHolder, "RIGHT", 10, 0)
+    -- my state in this raid, right of the header ("Signed up" with a green tick, "In team"...)
+    frame.myBadge = BNR:newText(head, "GameFontNormal")
+    frame.myBadge:SetPoint("RIGHT", head, "RIGHT", -12, -9)
+    -- a grey "Your state" above it, so it reads as what it is (user, 21 Dec)
+    frame.myBadgeLabel = BNR:newText(head, "GameFontDisableSmall")
+    frame.myBadgeLabel:SetPoint("BOTTOMRIGHT", frame.myBadge, "TOPRIGHT", 0, 3)
+    frame.myBadgeLabel:SetJustifyH("RIGHT")
+    frame.myBadgeLabel:Hide()
+    frame.myBadge:SetJustifyH("RIGHT")
     frame.raidTitle:SetPoint("RIGHT", -34, 0) -- room for the pencil
     frame.raidTitle:SetJustifyH("LEFT")
     frame.raidTitle:SetWordWrap(false)
     -- the whole name on mouse-over (a long one is cut)
-    frame.raidTitleHit = CreateFrame("Frame", nil, right)
+    frame.raidTitleHit = CreateFrame("Frame", nil, head)
     frame.raidTitleHit:SetPoint("TOPLEFT", frame.raidTitle, "TOPLEFT", 0, 0)
     frame.raidTitleHit:SetSize(200, 22) -- as wide as the name shown (set in refreshMain), never over the pencil
     frame.raidTitleHit:EnableMouse(true)
@@ -668,31 +717,82 @@ function UI:buildMain()
     end)
     frame.raidTitleHit:SetScript("OnLeave", function() BNR:hideTip() end)
     -- small square pencil button right after the raid's name: edit the raid (who may edit only)
-    frame.editButton = smallButton(right, function()
-        UI:openPage("editor", UI.selected)
+    -- (1.1.12: on an ended raid it is a lock for everyone, no click: the raid is read-only)
+    frame.editButton = smallButton(head, function(self)
+        if not self.locked then
+            UI:openPage("editor", UI.selected)
+        end
     end)
     frame.editButton:SetSize(24, 24)
     frame.editButton.icon:SetSize(16, 16)
     frame.editButton.icon:SetTexture("Interface\\Buttons\\UI-GuildButton-PublicNote-Up")
+    -- the lock: a big padlock drawn by the game (the chat's lock button was too small to read, user 21 Dec);
+    -- as ImprovedForever / ControllerForever do on WoW Forever: an atlas when the game has it, else the pet battle lock
+    local function setLockArt(texture)
+        local getAtlas = C_Texture and C_Texture.GetAtlasInfo
+        for _, atlas in ipairs({ "AdventureMapIcon-Lock", "Professions-Icon-Lock" }) do
+            if getAtlas and texture.SetAtlas and getAtlas(atlas) then
+                texture:SetAtlas(atlas)
+                return
+            end
+        end
+        texture:SetTexture("Interface\\PetBattles\\PetBattle-LockIcon")
+        texture:SetTexCoord(0, 1, 0, 1)
+    end
+    function frame.editButton:SetLocked(locked)
+        locked = locked and true or nil
+        if self.locked == locked and self.painted then
+            return
+        end
+        self.locked, self.painted = locked, true
+        if locked then
+            setLockArt(self.icon)
+            self:SetSize(30, 30)
+            self.icon:SetSize(28, 28)
+            if self.SetBackdrop then
+                self:SetBackdropColor(0, 0, 0, 0) -- just the lock, no square around it
+                self:SetBackdropBorderColor(0, 0, 0, 0)
+            end
+        else
+            self.icon:SetTexture("Interface\\Buttons\\UI-GuildButton-PublicNote-Up")
+            self.icon:SetTexCoord(0, 1, 0, 1)
+            self:SetSize(24, 24)
+            self.icon:SetSize(16, 16)
+            if self.SetBackdrop then
+                self:SetBackdropColor(0, 0, 0, 0.7)
+                self:SetBackdropBorderColor(0.8, 0.65, 0.2, 0.9)
+            end
+        end
+    end
     frame.editButton:SetScript("OnEnter", function(self)
+        if self.locked then
+            BNR:showTip(self, "ANCHOR_RIGHT", T("Raid ended"), { T("View only: nobody can change the sign-ups, specs or teams any more."),
+                T("Officers and the raid's leader can still Continue it another day.") })
+            return
+        end
         BNR:showTip(self, "ANCHOR_RIGHT", T("Edit raid"), { T("Change the raid, day, time, minimum GearScore or note.") })
     end)
     frame.editButton:SetScript("OnLeave", function()
         BNR:hideTip()
     end)
-    frame.raidWhen = BNR:newText(right, "GameFontHighlight")
-    frame.raidWhen:SetPoint("TOPLEFT", frame.raidTitle, "BOTTOMLEFT", 0, -5)
-    frame.raidWhen:SetPoint("RIGHT", 0, 0)
+    -- the "Raid info" box (UI_RaidTabs.lua): the date row holds the date and the day picker
+    UI:buildInfoBox(frame, info)
+    frame.raidWhen = BNR:newText(info, "GameFontHighlight")
+    frame.raidWhen:SetPoint("LEFT", frame.whenAnchor, "LEFT", 0, 0)
+    frame.raidWhen:SetPoint("RIGHT", frame.infoBox, "RIGHT", -10, 0)
     frame.raidWhen:SetJustifyH("LEFT")
-    UI:buildDayPicker(frame, right)
-    frame.raidNote = BNR:newText(right, "GameFontHighlightSmall")
-    frame.raidNote:SetPoint("TOPLEFT", iconHolder, "BOTTOMLEFT", 0, -6)
+    UI:buildDayPicker(frame, info)
+    -- (on the "Raid info" tab, at its top: "10 players  Min GS 750", then the leader's note in its own box)
+    frame.raidNote = BNR:newText(info, "GameFontHighlight")
+    frame.raidNote:SetPoint("TOPLEFT", 4, -10)
     frame.raidNote:SetPoint("RIGHT", 0, 0)
     frame.raidNote:SetJustifyH("LEFT")
     frame.raidNote:SetTextColor(0.85, 0.82, 0.7)
+    frame.raidNote:Hide() -- (1.1.12: the players / min GS line is gone: the "Raid info" box says it)
+    UI:buildNoteBox(frame, info) -- (1.1.12, UI_RaidTabs.lua) the leader's note, links can be copied
     -- "Continues: <raid> (day)" (back to the one before) / "Back to the latest raid": a click opens the other raid
     local function chainButton()
-        local button = CreateFrame("Button", nil, right)
+        local button = CreateFrame("Button", nil, info)
         button:SetHeight(22)
         button.text = BNR:newText(button, "GameFontHighlightSmall")
         button.text:SetPoint("RIGHT", 0, 0)
@@ -733,21 +833,33 @@ function UI:buildMain()
     frame.dayStrip.buttons = {}
     frame.chainLink = chainButton()   -- the raid before (the notes' line)
     frame.latestLink = chainButton()  -- back to the newest (the notes' line, or one line up when both show)
-    ---------------------------------------------------------- your sign-up
-    local myBar = Style:sectionBar(right, 10, 24)
-    myBar:SetPoint("TOPLEFT", 0, -78)
-    myBar:SetPoint("RIGHT", 0, 0)
+    ---------------------------------------------------------- your sign-up ("Sign-ups" tab, on top)
+    -- (1.1.12, user 22 Dec) one row: "Your sign-up" on the left, "Sign-up list" on the right
+    local myBar = Style:sectionBar(signupPane, 300, 24)
+    myBar:SetPoint("TOPLEFT", 0, 0)
+    signupPane:HookScript("OnSizeChanged", function(_, width)
+        if width and width > 0 then
+            myBar:SetWidth(math.floor(width * 0.41)) -- (user: the list's bar needs the room)
+        end
+    end)
     myBar.text:SetText("Your sign-up")
     frame.myBar = myBar
     frame.myState = BNR:newText(myBar, "GameFontHighlightSmall")
-    frame.myState:SetPoint("RIGHT", -12, 0)
     frame.myState:SetJustifyH("RIGHT")
+    -- (1.1.12, UI_RaidTabs.lua) the bar opens the sign-up form below it: arrow, my state (or "Your sign-up"), spec icons
+    local drop = UI:buildSignupDrop(frame, signupPane, myBar)
+    -- (1.1.12) an ended raid, not signed up: one grey line instead of the sign-up form
+    frame.lockedLine = BNR:newText(signupPane, "GameFontDisable")
+    frame.lockedLine:SetPoint("TOPLEFT", myBar, "BOTTOMLEFT", 8, -14)
+    frame.lockedLine:SetPoint("RIGHT", -8, 0)
+    frame.lockedLine:SetJustifyH("LEFT")
+    frame.lockedLine:Hide()
 
     -- not signed up yet: roles of your class, gear, note, Sign up
-    local signup = CreateFrame("Frame", nil, right)
-    signup:SetPoint("TOPLEFT", myBar, "BOTTOMLEFT", 0, -6)
-    signup:SetPoint("RIGHT", 0, 0)
-    signup:SetHeight(104)
+    local signup = CreateFrame("Frame", nil, drop)
+    signup:SetPoint("TOPLEFT", 10, -10)
+    signup:SetPoint("RIGHT", -10, 0)
+    signup:SetHeight(136)
     frame.signupBox = signup
     -- tabs: Mainspec | [x] Offspec (the offspec only for classes with two roles or more)
     UI.roleTab = 1
@@ -809,6 +921,7 @@ function UI:buildMain()
     for index = 1, 4 do
         local button = roleButton(signup, "DAMAGER")
         button:SetSize(44, 44)
+        button:SetScale(SPEC_SCALE) -- (1.1.12: a bit smaller, user 22 Dec)
         -- round, like the talent window's tree icons: the spec's icon cut to a circle, in a ring
         -- (gold when picked). Mask textures: an icon's own square border is cut off by a mask a bit
         -- smaller than the icon. (A masked texture can't take tex coords.)
@@ -896,15 +1009,15 @@ function UI:buildMain()
         frame.specButtons[index] = button
     end
     frame.myGear = BNR:newText(signup, "GameFontHighlightSmall")
-    frame.myGear:SetPoint("TOPLEFT", 238, -4) -- (room for 4 round specs: a druid)
+    frame.myGear:SetPoint("TOPLEFT", 2, -72) -- (1.1.12: under the specs, over the buttons)
     frame.myGear:SetPoint("RIGHT", 0, 0)
     frame.myGear:SetJustifyH("LEFT")
     frame.noteBox = CreateFrame("EditBox", nil, signup, "InputBoxTemplate")
-    frame.noteBox:SetSize(220, 20)
+    frame.noteBox:SetSize(240, 18)
     frame.noteBox:SetAutoFocus(false)
     frame.noteBox:SetMaxLetters(60)
     frame.noteBox:SetFontObject("BNRRP_ChatFontNormal")
-    frame.noteBox:SetPoint("TOPLEFT", frame.myGear, "BOTTOMLEFT", 6, -6)
+    frame.noteBox:SetPoint("TOPLEFT", frame.myGear, "BOTTOMLEFT", 6, -4)
     frame.noteBox:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
     frame.noteBox:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
     frame.noteHint = BNR:newText(frame.noteBox, "GameFontDisableSmall")
@@ -914,7 +1027,7 @@ function UI:buildMain()
     end)
     frame.noteBox:SetScript("OnEditFocusGained", function() frame.noteHint:Hide() end)
     frame.noteBox:SetScript("OnEditFocusLost", function(self) frame.noteHint:SetShown(self:GetText() == "") end)
-    frame.signButton = Style:button(signup, "Sign up", 130, function()
+    frame.signButton = Style:button(signup, "Sign up", 104, function()
         local event = BNR:getEvent(UI.selected)
         if event and UI.editMine == event.id then
             -- changing my sign-up: the new spec, role, offspec and note
@@ -927,7 +1040,7 @@ function UI:buildMain()
                 BNR:print(T("The raid has started: your sign-up can't be changed any more."))
             end
             frame.noteBox:ClearFocus()
-            UI:refreshMain()
+            UI:setSignupDrop(false) -- (saved: the form folds up)
             return
         end
         if event then
@@ -941,6 +1054,7 @@ function UI:buildMain()
             local function go()
                 BNR:signUp(event, main.role, note, offRole, main.spec, off and off.spec or nil)
                 frame.noteBox:ClearFocus()
+                UI:setSignupDrop(false) -- (signed up: the form folds up, the bar says "Signed up")
                 if offRole and not BNR:haveBothSpecs() then
                     -- so the leader sees both specs: switch talents once
                     BNR:popup("BNRRAID_BOTH_SPECS", "Please switch to your other talent spec once, so the leader can see both of your specs.",
@@ -956,21 +1070,20 @@ function UI:buildMain()
             end
         end
     end)
-    frame.signButton:SetPoint("TOPLEFT", 0, -76)
+    frame.signButton:SetPoint("TOPLEFT", 0, -114)
+    frame.signButton:SetHeight(20)
     -- changing a sign-up: back without saving
-    frame.backButton = Style:button(signup, "Cancel", 100, function()
-        UI.editMine = nil
-        UI.shownEvent = nil -- (the picks go back to the sign-up's)
-        UI:refreshMain()
+    -- (1.1.12) the form's Close: folds it up, the picks go back to the sign-up's
+    frame.backButton = Style:button(drop, "Close", 80, function()
+        UI:setSignupDrop(false)
     end)
-    frame.backButton:SetTint(1, 0.82, 0.15)
-    frame.backButton:SetPoint("LEFT", frame.signButton, "RIGHT", 10, 0)
-    frame.backButton:Hide()
+    frame.backButton:SetTint(0.75, 0.75, 0.75)
+    frame.backButton:SetHeight(20)
     Style:tooltip(frame.signButton, "Sign up", { "Your role and gear (iLvl / GS) are sent with it.",
         "The leader then adds you to the team (you confirm) or puts you on the bench." })
 
     -- signed up: your role, Cancel sign-up, and the leader's notice on the right
-    local signed = CreateFrame("Frame", nil, right)
+    local signed = CreateFrame("Frame", nil, signupPane)
     signed:SetPoint("TOPLEFT", myBar, "BOTTOMLEFT", 0, -6)
     signed:SetPoint("RIGHT", 0, 0)
     signed:SetHeight(104)
@@ -1024,21 +1137,20 @@ function UI:buildMain()
     frame.changeNote:Hide()
     Style:tooltip(frame.changeButton, "Change spec", { "Pick another spec, role or offspec, or change your note.",
         "Where you stand stays (team, bench, your answer). Until the raid starts." })
-    frame.notice = UI:buildInlineNotice(signed)
-    frame.notice:SetPoint("TOPLEFT", 250, 0)
-    frame.notice:SetPoint("TOPRIGHT", 0, 0)
-    frame.notice:SetHeight(104)
+    -- (1.1.12: the leader's letter - question, bench, not taken - is on "Raid info", under the note)
 
     ---------------------------------------------------------- everyone's sign-ups
-    local listTitle = Style:sectionBar(right, 10, 24)
-    listTitle:SetPoint("TOPLEFT", 0, -212)
+    local listTitle = Style:sectionBar(signupPane, 10, 24)
+    listTitle:SetPoint("TOPLEFT", myBar, "TOPRIGHT", 4, 0) -- (on the same row as your sign-up's bar)
     listTitle:SetPoint("RIGHT", 0, 0)
     frame.signupBar = listTitle
     frame.roleSummary = BNR:newText(listTitle, "GameFontHighlightSmall")
     frame.roleSummary:SetPoint("RIGHT", -12, 0)
+    listTitle.text:SetPoint("RIGHT", frame.roleSummary, "LEFT", -8, 0) -- (too long: cut, never over the counts)
+    listTitle.text:SetWordWrap(false)
 
-    local header = CreateFrame("Frame", nil, right)
-    header:SetPoint("TOPLEFT", listTitle, "BOTTOMLEFT", 0, -4)
+    local header = CreateFrame("Frame", nil, signupPane)
+    header:SetPoint("TOPLEFT", myBar, "BOTTOMLEFT", 0, -4)
     header:SetSize(540, 16)
     for _, column in ipairs(COLUMNS) do
         local text = BNR:newText(header, "GameFontNormalSmall")
@@ -1048,11 +1160,11 @@ function UI:buildMain()
         text:SetText(column.title)
     end
 
-    local list = Style:inset(right)
+    local list = Style:inset(signupPane)
     list:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -2)
     list:SetPoint("BOTTOMRIGHT", 0, 34)
     frame.signupInset = list
-    UI:buildAskBar(frame, right)
+    UI:buildAskBar(frame, signupPane)
     local rows, rowContent = Style:scrollList(list, 530)
     rows:SetPoint("TOPLEFT", 4, -4)
     rows:SetPoint("BOTTOMRIGHT", -22, 4)
@@ -1064,7 +1176,7 @@ function UI:buildMain()
     frame.teamsButton = Style:button(right, "Team", 110, function()
         UI:openPage("teams", UI.selected)
     end)
-    frame.teamsButton:SetPoint("BOTTOMLEFT", 0, 4)
+    frame.teamsButton:SetPoint("BOTTOMLEFT", 0, 0) -- (1.1.12: the same height as New raid / History)
     frame.deleteButton = Style:button(right, "Cancel raid", 110, function()
         local event = BNR:getEvent(UI.selected)
         if event then
@@ -1437,9 +1549,11 @@ function UI:refreshMain()
 
     -- header
     BNR:setRaidHead(frame.raidIcon, event.raid) -- (1.1.11: the first boss)
+    UI:paintHeadArt(event)
     frame.raidTitle:SetText(event.title)
-    local stripWidth = UI:dayStripWidth(event)
-    frame.raidTitle:SetPoint("RIGHT", stripWidth > 0 and -(stripWidth + 40) or -34, 0)
+    -- (1.1.12) my state right of the header: the name stops before it
+    local badgeWidth = UI:paintStateBadge(event)
+    frame.raidTitle:SetPoint("RIGHT", badgeWidth > 0 and -(badgeWidth + 44) or -34, 0)
     -- the pencil sits right after the name (the name is cut if too long)
     local maxWidth = frame.raidTitle:GetWidth() or 0
     local width = frame.raidTitle:GetStringWidth() or 0
@@ -1447,7 +1561,8 @@ function UI:refreshMain()
         width = maxWidth
     end
     frame.editButton:ClearAllPoints()
-    frame.editButton:SetPoint("LEFT", frame.raidTitle, "LEFT", width + 8, 0)
+    -- (the big lock of an ended raid sits a little higher: it must not cover the day line under the name)
+    frame.editButton:SetPoint("LEFT", frame.raidTitle, "LEFT", width + 8, BNR:isLocked(event) and 4 or 0)
     frame.raidTitleHit:SetWidth(math.max(1, width))
     frame.editButton:SetFrameLevel(frame.raidTitleHit:GetFrameLevel() + 2) -- the pencil stays on top
     local teams = BNR:teamCount(event)
@@ -1455,14 +1570,14 @@ function UI:refreshMain()
     -- (1.1.11: an ended raid shows only when it started, no "started ... ago")
     local countdown = BNR:isEnded(event) and ""
         or ((BNR:hasStarted(event) and "|cffff9933" or "|cff70ff70") .. BNR:countdown(event.time) .. "|r   ")
-    frame.raidWhen:SetText(("%s%s%s %s"):format(several and "" or (BNR:whenText(event.time) .. "  "), countdown,
-        T(teams > 1 and "Leaders:" or "Leader:"), UI.leaderNames(event)))
+    frame.raidWhen:SetText(("%s%s"):format(several and "" or (BNR:whenText(event.time) .. "  "), countdown))
     local note = teams > 1 and ("|cffb0b0b0" .. T("%d teams of %d") .. "|r   "):format(teams, BNR:raidSize(event))
         or ("|cffb0b0b0" .. T("%d players") .. "|r   "):format(BNR:raidSize(event))
     if (event.minGS or 0) > 0 then
         note = note .. ("|cffffd040" .. T("Min GS: %d") .. "|r   "):format(event.minGS)
     end
-    frame.raidNote:SetText(note .. (event.note or ""))
+    frame.raidNote:SetText(note)
+    UI:paintNoteBox(event.note) -- (1.1.12) the leader's note: its own box, can be copied
     -- a raid over several days: its days in the title line, a click opens one (the old links stay hidden)
     frame.chainLink:Hide()
     frame.latestLink:Hide()
@@ -1506,10 +1621,27 @@ function UI:refreshMain()
     if UI.editMine and (UI.editMine ~= event.id or not BNR:canChangeSignup(event)) then
         UI.editMine = nil -- (another raid shown, or this one started meanwhile)
     end
+    local locked = BNR:isLocked(event) -- (1.1.12) ended: read-only
+    -- (1.1.12) the form drops from the bar: open = changing my sign-up when it can still be changed
+    if UI.dropFor ~= event.id then
+        UI.dropFor = event.id
+        UI.signupDropOpen = false -- (another raid: folded)
+    end
+    if locked then
+        UI.signupDropOpen = false
+        UI.editMine = nil
+    end
+    local canEdit = signedUp and BNR:canChangeSignup(event) and not BNR:changeBlockedByTeam(event)
+    if signedUp then
+        UI.editMine = (UI.signupDropOpen and canEdit) and event.id or nil
+    end
     local editing = signedUp and UI.editMine == event.id
     frame.signupBox:SetShown(not signedUp or editing)
-    frame.signedBox:SetShown(signedUp and not editing)
-    frame.backButton:SetShown(editing)
+    frame.signedBox:Hide() -- (1.1.12: the bar says it)
+    frame.lockedLine:Hide() -- (1.1.12: the grey bar says it)
+    -- Cancel sign-up: not a leader (a leader stays in), not when not taken, not an ended raid
+    frame.cancelButton:SetShown(signedUp and myState ~= "rejected" and not BNR:isLeaderOf(event, BNR:me()) and not locked)
+    UI:paintSignupBar(event, mine, myState, signedUp, locked, editing)
     if signedUp and not editing then
         frame.myRoleIcon:SetRole(mine.role or "DAMAGER")
         frame.myRoleIcon:SetSelected(true)
@@ -1523,15 +1655,14 @@ function UI:refreshMain()
             frame.myRoleText:SetText(T(leading and "Leading as %s" or "Signed up as %s"):format(mainText))
         end
         frame.cancelButton:SetText(T("Cancel sign-up"))
-        frame.cancelButton:SetShown(myState ~= "rejected" and not leading) -- (not taken: nothing to cancel; a leader stays in)
-        frame.changeButton:SetShown(BNR:canChangeSignup(event))
+        frame.changeButton:SetShown(BNR:canChangeSignup(event) and not locked)
         frame.changeButton:ClearAllPoints()
         if frame.cancelButton:IsShown() then
             frame.changeButton:SetPoint("LEFT", frame.cancelButton, "RIGHT", 6, 0) -- (ends before the letter at x 250)
         else
             frame.changeButton:SetPoint("TOPLEFT", 0, -58)
         end
-        UI:paintInlineNotice(frame.notice, event)
+
     else
         -- Mainspec / Offspec tabs: a spec each; the offspec, any other one (a druid: Feral as DPS and as tank)
         local playable = #options
@@ -1583,8 +1714,8 @@ function UI:refreshMain()
                 end
                 UI.setBigRoleIcon(button.badge, option.role)
                 button:ClearAllPoints()
-                button:SetPoint("TOPLEFT", x, -24)
-                x = x + 56
+                button:SetPoint("TOPLEFT", x / SPEC_SCALE, -24 / SPEC_SCALE) -- (offsets in the button's own scale)
+                x = x + 44
                 button:SetSelected(index == picked)
                 button.badge:SetDesaturated(index ~= picked)
             end
@@ -1641,10 +1772,15 @@ function UI:refreshMain()
     local teamList = BNR:teamMembers(event) -- every team: their roles, next to "Team x/y"
     local roles = BNR:roleCounts(teamList)
     local teamsCount = BNR:teamCount(event)
-    frame.signupBar.text:SetText(T("Sign-ups (%d)"):format(counts.total))
+    frame.signupBar.text:SetText(T("Sign-up list (%d)"):format(counts.total))
+    -- (user, 22 Dec) still too long for its half row: the short name ("Danh sách (n)" in Vietnamese)
+    local okCut, cut = pcall(frame.signupBar.text.IsTruncated, frame.signupBar.text)
+    if okCut and cut == true then
+        frame.signupBar.text:SetText(T("List (%d)"):format(counts.total))
+    end
     frame.roleSummary:SetText(("%s %d/%d   %s%d  %s%d  %s%d"):format(T(teamsCount > 1 and "All teams" or "Team"), #teamList, BNR:raidSize(event) * teamsCount,
         UI.roleIconString("TANK", 14), roles.TANK, UI.roleIconString("HEALER", 14), roles.HEALER, UI.roleIconString("DAMAGER", 14), roles.DAMAGER))
-    local manage = BNR:canManage(event)
+    local manage = BNR:canManageNow(event) -- (1.1.12: not on an ended raid)
     for index, entry in ipairs(list) do
         local row = frame.rows[index] or newRow(frame.rowContent)
         frame.rows[index] = row
@@ -1674,7 +1810,9 @@ function UI:refreshMain()
     local playedDay = BNR:hasStarted(event) and BNR:continuedBy(event) ~= nil
     -- 1.1.11: before the start "Cancel raid", running "End raid", ended neither (no reopening)
     local state = BNR:raidState(event)
-    frame.editButton:SetShown(editable and not playedDay and state ~= "ended")
+    -- 1.1.12: ended = a lock in the pencil's place, for everyone
+    frame.editButton:SetLocked(state == "ended")
+    frame.editButton:SetShown(state == "ended" or (editable and not playedDay))
     frame.deleteButton:SetShown(editable and not playedDay and state == "upcoming")
     frame.endButton:SetShown(editable and not playedDay and state == "ongoing")
     frame.continueButton:SetShown(BNR:canContinue(event))
@@ -1686,6 +1824,7 @@ function UI:refreshMain()
         frame.continueButton:SetPoint("LEFT", frame.teamsButton, "RIGHT", 6, 0)
     end
     frame.teamsButton:SetText(BNR:canArrange(event) and "Build team" or "Team")
+    UI:paintDetailTabs(event) -- (1.1.12) the two tabs: which one shows, their labels (UI_RaidTabs.lua)
 end
 
 BNR:onRefresh(function()
@@ -1707,6 +1846,8 @@ function UI:toggleMain()
     if frame:IsOpen() then
         frame:Close()
     else
+        self.detailTabFor = nil -- (1.1.12) the window opens on "Raid info"
+        self.signupDropOpen = false -- (and the sign-up form folded)
         frame:Open()
         self:refreshMain()
     end
@@ -1720,6 +1861,10 @@ function UI:openMain(eventID)
     if eventID then
         self.selected = eventID
         self.followSelected = true -- (the list opens the tab this raid is in)
+    end
+    if not frame:IsOpen() then
+        self.detailTabFor = nil -- (1.1.12) the window opens on "Raid info"
+        self.signupDropOpen = false -- (and the sign-up form folded)
     end
     frame:Open()
     self:refreshMain()
@@ -2458,7 +2603,7 @@ end
 function UI:buildDayPicker(frame, parent)
     local button = CreateFrame("Button", nil, parent, BackdropTemplateMixin and "BackdropTemplate" or nil)
     button:SetHeight(24)
-    button:SetPoint("TOPLEFT", frame.raidTitle, "BOTTOMLEFT", -4, -2)
+    button:SetPoint("LEFT", frame.whenAnchor, "LEFT", -4, 0) -- (1.1.12: in the "Raid info" box)
     if button.SetBackdrop then
         button:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 10,
                              insets = { left = 2, right = 2, top = 2, bottom = 2 } })
@@ -2533,8 +2678,8 @@ function UI:paintDayPicker(event)
         button:Hide()
         self:closeDayPicker()
         frame.raidWhen:ClearAllPoints()
-        frame.raidWhen:SetPoint("TOPLEFT", frame.raidTitle, "BOTTOMLEFT", 0, -5)
-        frame.raidWhen:SetPoint("RIGHT", 0, 0)
+        frame.raidWhen:SetPoint("LEFT", frame.whenAnchor, "LEFT", 0, 0)
+        frame.raidWhen:SetPoint("RIGHT", frame.infoBox, "RIGHT", -10, 0)
         return false
     end
     local index = 1
@@ -2549,7 +2694,7 @@ function UI:paintDayPicker(event)
     button:Show()
     frame.raidWhen:ClearAllPoints()
     frame.raidWhen:SetPoint("LEFT", button, "RIGHT", 8, 0)
-    frame.raidWhen:SetPoint("RIGHT", 0, 0)
+    frame.raidWhen:SetPoint("RIGHT", frame.infoBox, "RIGHT", -10, 0)
     if frame.dayUp:IsShown() or frame.dayDown:IsShown() then
         self:openDayPicker() -- (repaint for the day shown now)
     end

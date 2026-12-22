@@ -1,5 +1,37 @@
 # Blades and Roses Ready to Raid (BNR RTR) - Changelog
 
+## 1.1.12
+- **The raid page has two tabs** under a framed header: the raid card's picture behind it, the raid's name, and
+  your state on the right ("Signed up", "In team", "Bench", "Waiting to confirm").
+  **Raid info** - a box with the raid, its leader, the date (and the day picker for a raid over several days),
+  the minimum GS, how many signed up and how many are in the team (per role), then your state with its button
+  (Sign up / Cancel sign-up). Under it the leader's note in its own box with a scroll bar: links in it (e.g.
+  Discord) are blue, a click opens a small box with the link selected, Ctrl+C to copy. Under the note, the
+  leader's letter when there is one (the question with Yes / No, bench, not taken).
+  **Sign-up list** - on one row the "Your sign-up" bar (your state in its colour once you are signed up, and
+  your spec icons) and the list's bar. Click "Your sign-up" and a small sign-up form drops over the list (your
+  state at the top right, with a small letter to click when the leader asks you; Mainspec / Offspec, your gear,
+  note, Sign up or Save, Cancel sign-up, Close), then folds up again. The list has more room and a Note column
+  (a paper icon: point at it to read the note).
+  The window opens on Raid info; picking another raid keeps the tab you are on. The Team / Cancel / End raid /
+  Continue buttons show on both tabs.
+- **An ended raid is view-only, for everyone** (GM, officers and leaders too): no sign-up, cancel, spec or note
+  change, no team moves, bench, take-off or role change. A lock takes the pencil's place next to the raid's name;
+  the "Your sign-up" bar turns grey and doesn't open. The Team window still opens, to look at the teams. Only
+  **Continue** is left (GM, officers, the raid's leader). Who came is still fixed in History, as before.
+- Sign-ups and team moves made after a raid ended (by someone on 1.1.11 or older) are ignored; a change made
+  before the end that arrives late still counts.
+- **The sign-up list keeps each player's highest GS since they signed up**: putting on tank gear for a dungeon
+  or a fishing pole no longer lowers it; better gear still raises it. It starts over when they cancel and sign up
+  again, or change their role / spec. The name's tooltip shows "Wearing now: GS 750" when the gear worn now
+  scores lower. Also for sign-ups sent by 1.1.11 or older.
+- **An open raid letter closes by itself** when its question is gone: you cancelled your sign-up, the leader
+  took the question back, the raid was cancelled or has started. No answer is sent; the next letter (if any)
+  comes.
+- New raid / Continue: the note box is twice as tall (two lines, the text wraps).
+- The sign-up list's tooltips and warning sign no longer mention "another raid at the same time" (too busy).
+  Signing up yourself still asks first when you have another raid at that time.
+
 ## 1.1.11
 
 - A question ("Cancel this raid?", "Don't take ...?", "Delete from the history?"...) is checked again when

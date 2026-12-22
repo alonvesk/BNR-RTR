@@ -594,6 +594,16 @@ function BNR:eventDigest(event)
     for _, place in pairs(event.assign or {}) do
         maxT, count = math.max(maxT, place.t or 0), count + 1
     end
+    -- (1.1.12) copies dropped because they came after the raid ended: counted as if kept (see BNR:noteLate)
+    for id, t in pairs(event.late or {}) do
+        local kind, key = id:sub(1, 1), id:sub(3)
+        local list = (kind == "s" and event.signups) or (kind == "a" and event.assign) or nil
+        local have = list and list[key]
+        maxT = math.max(maxT, t or 0)
+        if not have then
+            count = count + 1
+        end
+    end
     return event.rev or 0, maxT, count
 end
 

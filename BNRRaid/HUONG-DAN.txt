@@ -11,7 +11,13 @@ Sau khi đăng nhập (mỗi 12 tiếng một lần) một bảng nhỏ các rai
   Tắt / bật: ô tick ở cuối danh sách raid.
 
 THÀNH VIÊN
-1. Chọn raid ở danh sách bên trái.
+1. Chọn raid ở danh sách bên trái. Trang raid bên phải có 2 tab:
+   - Thông tin raid: raid, leader, ngày giờ, GS tối thiểu, số người đăng ký / trong team, tình trạng của bạn
+     (nút Đăng ký / Hủy đăng ký). Dưới là ghi chú của leader: link màu xanh, bấm vào để chép (Ctrl+C).
+     Dưới ghi chú là thư của leader nếu có (câu hỏi Có / Không, dự bị, không được chọn).
+   - Danh sách đăng ký: thanh "Đăng ký của bạn" (đã đăng ký thì ghi tình trạng của bạn) - bấm vào để mở khung
+     đăng ký; cột Ghi chú có icon tờ giấy, rê chuột vào để đọc ghi chú của người đó.
+   Raid đã xong chỉ còn xem: không ai đăng ký, sửa hay xếp team được nữa (ổ khóa cạnh tên raid).
 2. Chọn spec ở tab Mainspec: mỗi icon tròn là một spec của class bạn, ô nhỏ ở góc là vai trò
    (vd Druid: DPS (Balance), DPS (Feral Combat), Tank (Feral Combat), Heal (Restoration)). Spec theo talent đang dùng
    được chọn sẵn. Tick ô Offspec để chọn thêm spec phụ (không trùng với Mainspec; chỉ để mọi người xem, team tính
@@ -20,7 +26,8 @@ THÀNH VIÊN
    với raid khác: addon hỏi trước và nêu raid kia. Đã đăng ký thì không đổi Mainspec / Offspec được (hủy rồi đăng ký lại;
    đăng ký lại sẽ về "Đã đăng ký", leader phải hỏi xác nhận lại).
    Đồ của bạn (iLvl, GearScore - cùng cách tính với addon GearScore Forever) được gửi tự động.
-   Đã đăng ký rồi vẫn đổi được: nút "Đổi spec" cạnh "Hủy đăng ký" mở lại bảng chọn, sửa spec / vai trò / Offspec /
+   Danh sách giữ GS cao nhất của bạn từ lúc đăng ký (mặc đồ khác hay cầm cần câu không làm tụt).
+   Đã đăng ký rồi vẫn đổi được: bấm thanh "Đăng ký của bạn" mở lại bảng chọn, sửa spec / vai trò / Offspec /
    ghi chú rồi bấm "Lưu" (chỗ của bạn giữ nguyên: dự bị, đã xác nhận, câu trả lời). Raid bắt đầu rồi, hoặc đang được
    xếp vào team, thì không đổi được (nhờ leader chuyển về cột Đã xác nhận trước).
 3. Leader / officer mời bạn: một lá thư "Lời mời tham gia raid" hiện lên, kèm tiếng lật trang và chuông.
@@ -32,7 +39,9 @@ THÀNH VIÊN
    Vào combat: thư và các cửa sổ của addon tự thu / tự đóng, không chiếm phím nào.
    Đang combat, trong dungeon / raid / battleground / arena: không có bảng hay chuông nào bật lên;
    mọi thông báo đợi tới khi bạn ra ngoài. Câu hỏi chưa kịp thấy vẫn trả lời được tới giờ raid.
-   Raid đang chờ bạn trả lời có dấu ! đỏ nhấp nháy ở danh sách bên trái.
+   Raid đang chờ bạn trả lời có dấu ! đỏ nhấp nháy ở danh sách bên trái; trong khung "Đăng ký của bạn" có lá thư
+   nhỏ, bấm vào để mở thư. Thư đang mở tự tắt khi câu hỏi không còn (bạn hủy đăng ký, leader rút lại, raid hủy /
+   bắt đầu).
 4. 30 phút trước giờ raid: thông báo, chuông và cảnh báo giữa màn hình.
 5. Muốn thôi: "Hủy đăng ký" (tên bạn vẫn nằm cuối danh sách với trạng thái Đã hủy).
    Bị leader từ chối: trang raid hiện "Bạn đã bị <tên> từ chối" kèm lời nhắn (nếu có); raid đó không đăng ký lại được.
@@ -88,7 +97,7 @@ OFFICER / LEADER
   Kính lúp hoặc bấm đúp vào tên để xem đồ. Chuột phải: Mời vào nhóm, Nhắn tin, và gỡ khỏi danh sách:
   người Đã đăng ký -> "Từ chối" (ghi lời nhắn nếu muốn; họ không đăng ký lại được),
   người Đã hủy / Từ chối -> "Xóa khỏi danh sách".
-  Dấu cảnh báo kèm số cạnh tên: người đó còn đăng ký raid này ở chỗ khác trong tuần, hoặc một raid trùng giờ;
+  Dấu cảnh báo kèm số cạnh tên: người đó còn đăng ký raid này ở chỗ khác trong tuần;
   rê chuột vào để xem raid nào, của leader nào, trạng thái gì.
 - Rê chuột vào tên (officer / leader): boss của raid đó người này đã giết trong tuần, vd "Barrow Deeps 1/8: Chillhowl";
   dòng đỏ = boss họ đã giết mà leader team chưa giết. Qua reset tuần tự xóa.
