@@ -129,5 +129,8 @@ LỊCH SỬ
 KHI CÓ TRỤC TRẶC
 - Đăng ký mà guild không thấy: cập nhật bản mới nhất, thoát game hẳn (không chỉ /reload) rồi vào lại,
   hủy đăng ký rồi đăng ký lại.
-- Sau khi đăng nhập, addon cần 1-2 phút để lấy đủ dữ liệu từ guild: lúc đó trạng thái có thể chưa đúng, đợi chút.
+- Sau khi đăng nhập, addon cần khoảng nửa phút tới 1-2 phút để lấy đủ dữ liệu từ guild: lúc đó trạng thái có thể chưa đúng, đợi chút.
 - /rtr sync: lấy lại lịch raid mới nhất từ guild.  /rtr net: xem addon đã gửi bao nhiêu tin, có bị game hãm không.
+- /rtr netalert on (off để tắt): khung chat báo một dòng khi có người trong guild gặp trục trặc đồng bộ. GM và officer
+  còn thấy dấu ! nhỏ cạnh chữ "Đã cập nhật"; gõ /rtr net để xem danh sách 7 ngày qua.
+- /rtr synctest: kiểm tra cách gửi raid kiểu mới (có nén) chạy được trên máy này không. /rtr newsync off: tắt kiểu mới.

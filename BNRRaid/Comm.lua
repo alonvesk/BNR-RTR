@@ -216,8 +216,27 @@ BNR:whenFree(function()
     end
 end)
 
+-- a message as it is (packed data: nothing in it is cleaned or cut; Sync.lua)
+-- (answer: before the old-way answers that wait - it is a few messages, they can be hundreds)
+function BNR:sendRaw(message, answer)
+    if self.testMode or not IsInGuild() or #message > MAX_MESSAGE then
+        return false
+    end
+    if answer then
+        local at = 1
+        while self.outboxLow[at] and self.outboxLow[at]:sub(1, 3) == "ZD\t" do
+            at = at + 1
+        end
+        table.insert(self.outboxLow, at, message)
+    else
+        table.insert(self.outbox, message)
+    end
+    startPump()
+    return true
+end
+
 function BNR:send(kind, ...)
-    if self.testMode or not IsInGuild() then
+    if not self.capturing and (self.testMode or not IsInGuild()) then
         return false
     end
     local fields = { kind }
@@ -229,12 +248,20 @@ function BNR:send(kind, ...)
         -- (should not happen any more: notes are fitted before. Never cut inside a letter.)
         message = BNR.cutBytes(message, MAX_MESSAGE)
     end
+    if self.capturing then -- (only collected, not sent: BNR:captureMessages)
+        table.insert(self.capturing, message)
+        return true
+    end
     if self.lowPriority then
         if lowQueued[message] then
             return true -- already waiting
         end
         if #self.outboxLow >= LOW_MAX then
-            lowQueued[table.remove(self.outboxLow, 1)] = nil
+            local at = 1
+            while at < #self.outboxLow and self.outboxLow[at]:sub(1, 3) == "ZD\t" do
+                at = at + 1 -- (not a part of a packed answer)
+            end
+            lowQueued[table.remove(self.outboxLow, at)] = nil
         end
         table.insert(self.outboxLow, message)
         lowQueued[message] = true
@@ -254,11 +281,21 @@ BNR:on("CHAT_MSG_ADDON", function(prefix, message, channel, sender)
         return
     end
     local who = BNR:normalizeName(sender)
-    if not who or BNR:sameName(who, BNR:me()) then
+    if not who then
+        return
+    end
+    if BNR:sameName(who, BNR:me()) then
+        if message:sub(1, 1) == "Z" then
+            BNR:syncMessage(who, message, true) -- (my own came back: it is out)
+        end
         return
     end
     BNR:setOnline(who, true)
     BNR:sawAddon(who)
+    if message:sub(1, 1) == "Z" then
+        BNR:syncMessage(who, message) -- packed: not split at tabs (Sync.lua)
+        return
+    end
     local fields = { strsplit(SEP, message) }
     local kind = table.remove(fields, 1)
     local handler = BNR.comm[kind]
@@ -400,7 +437,7 @@ BNR.comm.EV = function(sender, id, rev, host, t, raid, title, teams, minGS, stat
     })
     -- someone else is already sending this event to a newcomer: don't send it a second time
     local event = BNR:getEvent(id, true)
-    if event and (tonumber(rev) or 0) >= (event.rev or 0) then
+    if event and not BNR.unpacking and (tonumber(rev) or 0) >= (event.rev or 0) then
         BNR:cancelPending("EV" .. id)
         -- we were already sending it too: one of us goes on (the host, else the first name A-Z)
         local me = BNR:me()
@@ -659,6 +696,9 @@ function BNR:syncStarted()
             return
         end
         sync.elapsed, sync.quiet = sync.elapsed + 1, sync.quiet + 1
+        if BNR:isAsking() then
+            sync.quiet = 0 -- (the new way: an answer may still come)
+        end
         if sync.elapsed >= BNR.SYNC_MAX or (sync.elapsed >= BNR.SYNC_MIN and sync.quiet >= BNR.SYNC_QUIET) then
             sync.state, sync.doneAt = "done", (time and time()) or BNR:now()
             if BNR.UI and BNR.UI.refreshSyncTag then
@@ -711,6 +751,15 @@ function BNR:requestSync()
         return
     end
     self:syncStarted()
+    if not self:askNew(1) then
+        self.lastSync.way, self.lastSync.why = "old", "off"
+        self:askOld()
+    end
+    self:sendMine()
+end
+
+-- the old way (before 1.2.0; every version answers it)
+function BNR:askOld()
     -- only the raids still kept (not the old ones that are going anyway), soonest first: the message holds
     -- about 8; the ones left out are simply sent in full by whoever has them
     local list = {}
@@ -747,7 +796,10 @@ function BNR:requestSync()
     end
     local digest = table.concat(parts, ";")
     self:send("REQ", digest)
-    -- what you changed while the others were offline
+end
+
+-- what you changed while the others were offline
+function BNR:sendMine()
     for _, event in pairs(self.db.events) do
         if self:sameName(event.host, self:me()) and event.time > self:now() then
             self:sendEvent(event)
@@ -778,6 +830,28 @@ function BNR:sendEventDump(event)
     self:send("EOD", event.id, rev, maxT, count)
 end
 
+-- One raid after the other: while the answers before it still wait, this one waits too. (Until 1.1.12 all raids
+-- went into the queue at once; over LOW_MAX messages the first ones were dropped and never came.) Meanwhile
+-- someone else may send it: then ours is cancelled (EV / EOD).
+local DUMP_AGAIN, DUMP_TRIES = 3, 200 -- (seconds; about 10 minutes, e.g. in a dungeon: then given up)
+function BNR:scheduleDump(id, delay, tries)
+    self:schedule("EV" .. id, delay, function()
+        local event = BNR:getEvent(id, true)
+        if not event then
+            return
+        end
+        if #BNR.outboxLow >= BNR.ANSWER_BUSY then
+            if tries < DUMP_TRIES then
+                BNR:scheduleDump(id, DUMP_AGAIN, tries + 1)
+            end
+            return
+        end
+        BNR:answering(function()
+            BNR:sendEventDump(event)
+        end)
+    end)
+end
+
 BNR.comm.REQ = function(sender, digest)
     local theirs = {}
     for part in (digest or ""):gmatch("[^;]+") do
@@ -798,11 +872,7 @@ BNR.comm.REQ = function(sender, digest)
             BNR.net.answers = BNR.net.answers + 1
             local host = BNR:sameName(event.host, BNR:me())
             -- the raid's host answers first; the others wait longer and step back as soon as someone starts
-            BNR:schedule("EV" .. id, host and (0.3 + math.random() * 0.7) or (3 + math.random() * 7), function()
-                BNR:answering(function()
-                    BNR:sendEventDump(event)
-                end)
-            end)
+            BNR:scheduleDump(id, host and (0.3 + math.random() * 0.7) or (3 + math.random() * 7), 0)
         end
     end
 end
@@ -937,6 +1007,12 @@ function BNR:sendVersion()
 end
 
 BNR.comm.VER = function(sender, version)
+    -- who runs which version (to know when nobody needs the old way of catching up any more)
+    local key = BNR:nameKey(sender)
+    if key and type(version) == "string" and #version < 20 then
+        BNR.db.versions = BNR.db.versions or {}
+        BNR.db.versions[key] = version
+    end
     local compare = BNR:compareVersions(version, BNR.version)
     if compare == 1 then
         -- the newest one heard of (shown next to my version, bottom right of the window)

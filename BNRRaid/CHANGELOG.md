@@ -1,5 +1,16 @@
 # Blades and Roses Ready to Raid (BNR RTR) - Changelog
 
+## 1.2.0
+- **Catching up after logging in is much lighter.** You get only what you missed, compressed: a few messages
+  instead of often more than a hundred. It works between members on this version; with older versions it goes the
+  old way, so nobody is left out. `/rtr net` shows which way the last one went, `/rtr newsync off` turns it off.
+- **Trouble catching up is reported by itself**: when someone's addon loses messages on the way, the GM and officers
+  see a small ! next to "Up to date" (hover it for who and when; `/rtr net` lists the last 7 days). `/rtr netalert on`
+  adds one chat line per login. Members see nothing, and nothing is sent when all goes well.
+- Fixed: sign-ups that arrived in the first seconds after logging in could be missing until the next login.
+- Fixed: a member with an empty copy could miss some sign-ups when one player had to send them many big raids.
+- New command `/rtr synctest`: checks whether the new, compressed way to send raids works on your computer.
+
 ## 1.1.12
 - **The raid page has two tabs** under a framed header: the raid card's picture behind it, the raid's name, and
   your state on the right ("Signed up", "In team", "Bench", "Waiting to confirm").

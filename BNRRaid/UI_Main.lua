@@ -1254,6 +1254,11 @@ function UI:buildMain()
     sync.icon:SetPoint("LEFT", 0, 0)
     sync.text = BNR:newText(sync, "GameFontNormalSmall")
     sync.text:SetPoint("LEFT", sync.icon, "RIGHT", 4, 0)
+    sync.alert = BNR:newText(sync, "GameFontNormal") -- (officers: someone had trouble catching up)
+    sync.alert:SetPoint("LEFT", sync.text, "RIGHT", 5, 0)
+    sync.alert:SetText("!")
+    sync.alert:SetTextColor(1, 0.45, 0.1)
+    sync.alert:Hide()
     sync:SetScript("OnClick", function()
         if BNR:syncAgain() then
             UI:refreshSyncTag()
@@ -2380,7 +2385,9 @@ function UI:refreshSyncTag()
         tag.text:SetText("Up to date")
         tag.text:SetTextColor(0.35, 0.9, 0.35)
     end
-    tag:SetWidth(18 + (tag.text:GetStringWidth() or 80))
+    local alert = state ~= "noguild" and #BNR:syncTroubles(true) > 0
+    tag.alert:SetShown(alert)
+    tag:SetWidth(18 + (tag.text:GetStringWidth() or 80) + (alert and 12 or 0))
 end
 
 function UI.syncTipLines()
@@ -2403,6 +2410,15 @@ function UI.syncTipLines()
         if (sync.raidCount or 0) == 0 then
             table.insert(lines, { T("(Nobody online had anything newer: what you see is what you had.)"), 0.6, 0.6, 0.6 })
         end
+    end
+    local troubles = state ~= "noguild" and BNR:syncTroubles(true) or {}
+    if #troubles > 0 then
+        table.insert(lines, { " ", 1, 1, 1 })
+        table.insert(lines, { T("Trouble catching up in the guild:"), 1, 0.45, 0.1 })
+        for index = 1, math.min(#troubles, 8) do
+            table.insert(lines, { BNR:syncTroubleLine(troubles[index]), 1, 0.8, 0.6 })
+        end
+        table.insert(lines, { T("/rtr net: the whole list (and this mark goes away)."), 0.7, 0.7, 0.7 })
     end
     local wait = BNR:syncWait()
     if state ~= "noguild" then

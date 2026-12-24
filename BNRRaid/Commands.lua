@@ -4,7 +4,10 @@ local _, BNR = ...
 -- /rtr test       test mode on / off (fake guild members, nothing is sent)
 -- /rtr vi | en    language
 -- /rtr sync       ask the guild for the newest raids again
+-- /rtr synctest   does the new, packed way to send raids work on this computer? (Sync.lua)
+-- /rtr newsync on | off   the new way to catch up (1.2.0); off: as before
 -- /rtr net        what BNR RTR sent and what waits (to look into "messages are limited")
+-- /rtr netalert on | off  a chat line when someone in the guild had trouble catching up (SyncReport.lua)
 -- /rtr gear       show your own item level / GearScore
 -- /rtr talents    show what the addon reads of your talents
 
@@ -24,11 +27,30 @@ SlashCmdList.BNRRAID = function(message)
     elseif command == "sync" then
         BNR:requestSync()
         BNR:print("Asked the guild for the newest raids.")
+    elseif command == "synctest" then
+        BNR:syncTest()
+    elseif command == "newsync on" or command == "newsync off" then
+        BNR.db.settings.newSync = command == "newsync on"
+        BNR:print(command == "newsync on" and "The new way to catch up is on." or "The new way to catch up is off: raids come the old way.")
     elseif command == "net" then
         -- what BNR RTR sent since logging in, and what is waiting
         local net = BNR.net
         BNR:print(BNR.T("Sent %d, slowed down by the game %d, refused %d, answers to others %d. Waiting: %d mine, %d answers."):format(
             net.sent, net.throttled, net.refused or 0, net.answers or 0, #BNR.outbox, #BNR.outboxLow))
+        local last = BNR.lastSync
+        if last.way == "new" then
+            BNR:print(BNR.T("Last catch-up: the new way, %d changes in %d messages."):format(last.changes, last.messages))
+        elseif last.way == "old" then
+            BNR:print(BNR.T("Last catch-up: the old way (%s)."):format(BNR.T(last.why or "?")))
+        end
+        BNR:printSyncTroubles()
+    elseif command == "netalert on" or command == "netalert off" then
+        BNR.db.settings.syncAlert = command == "netalert on"
+        BNR:print(command == "netalert on" and "A chat line will tell you when someone in the guild has trouble catching up."
+            or "No more chat lines about trouble catching up.")
+    elseif command == "nettest" and BNR.setTestMode then
+        BNR:syncTrouble("test") -- beta: a pretend trouble, sent like a real one, gone after an hour
+        BNR:print("Sent a pretend trouble report.")
     elseif command == "gear" then
         local ilvl, gs = BNR:updateMyGear(false)
         local gear = BNR:myGear()
@@ -39,9 +61,9 @@ SlashCmdList.BNRRAID = function(message)
         BNR:talentReport()
     else
         if BNR.setTestMode then
-            BNR:print("/rtr - open the raid planner,  /rtr test - test mode,  /rtr remind - raid list after login,  /rtr vi | en - language,  /rtr sync,  /rtr gear,  /rtr net")
+            BNR:print("/rtr - open the raid planner,  /rtr test - test mode,  /rtr remind - raid list after login,  /rtr vi | en - language,  /rtr sync,  /rtr synctest,  /rtr gear,  /rtr net")
         else
-            BNR:print("/rtr - open the raid planner,  /rtr vi | en - language,  /rtr sync,  /rtr gear,  /rtr net")
+            BNR:print("/rtr - open the raid planner,  /rtr vi | en - language,  /rtr sync,  /rtr synctest,  /rtr gear,  /rtr net")
         end
     end
 end

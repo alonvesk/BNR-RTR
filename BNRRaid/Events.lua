@@ -1814,9 +1814,11 @@ function BNR:mergeEvent(incoming)
 end
 
 -- A sign-up or a place can arrive before its event: keep it in a shell until the event shows up
+local shellsNow = {} -- [id] = made since this login: the clean-up at login leaves it (its raid may be on the way)
 local function shell(id)
     local store = BNR.db.events
     if not store[id] then
+        shellsNow[id] = true
         store[id] = { id = id, rev = 0, time = 0, status = "deleted", signups = {}, assign = {} }
     end
     return store[id]
@@ -1931,7 +1933,7 @@ function BNR:pruneOld(login)
     local removed = false
     for id, event in pairs(self.db.events) do
         local shellOnly = (event.time or 0) == 0
-        if (shellOnly and login) or (not shellOnly and self:isExpired(event, now, last)) then
+        if (shellOnly and login and not shellsNow[id]) or (not shellOnly and self:isExpired(event, now, last)) then
             if not shellOnly and event.status ~= "deleted" then
                 local myTeam = self:me() and self:leaderTeam(event, self:me())
                 if myTeam and not self.db.history[self:historyID(event, myTeam)] then

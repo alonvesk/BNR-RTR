@@ -2,7 +2,7 @@
 local ADDON_NAME, BNR = ...
 _G.BNRRaidPlanner = BNR
 
-BNR.version = "1.1.12"
+BNR.version = "1.2.0"
 BNR.prefix = "BNRRaid"
 BNR.MEDIA = "Interface\\AddOns\\" .. ADDON_NAME .. "\\Media\\"
 BNR.EMBLEM = BNR.MEDIA .. "Emblem"
@@ -34,6 +34,9 @@ BNR.GUILD_DEFAULTS = {
     asked = {},      -- [eventID] = time the confirm popup was shown
     warned = {},     -- [eventID] = true once the "starts soon" warning was shown
     addonUsers = {}, -- [nameKey] = last time their addon was heard
+    versions = {},   -- [nameKey] = the BNR RTR version they last logged in with
+    myTrouble = {},  -- my own last trouble catching up (SyncReport.lua), kept 7 days
+    troubles = {},   -- [nameKey] = trouble others reported (officers only)
 }
 
 local function copyDefaults(target, defaults)
