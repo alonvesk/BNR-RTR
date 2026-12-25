@@ -58,6 +58,14 @@ BNR:whenLoaded(function()
             text:SetPoint("BOTTOMLEFT")
         end
     end
+    -- (1.2.1: the Vietnamese fonts too, English screens use them for names typed in Vietnamese: see fitFont)
+    for _, file in ipairs({ BNR.FONT_VI, BNR.FONT_VI_BOLD }) do
+        local text = warm:CreateFontString(nil, "OVERLAY")
+        if text:SetFont(file, 15, "") then
+            text:SetText("Đđ Ơơ Ưư đánh tiếp 0123")
+            text:SetPoint("BOTTOMLEFT")
+        end
+    end
     warm:Show()
     C_Timer.After(30, function()
         warm:Hide()
@@ -66,6 +74,7 @@ end)
 
 local function letterText(parent, bold, size, color, font)
     local text = BNR:newText(parent, "GameFontHighlight")
+    text.bnrOwnFont = true
     if not text:SetFont(font or (bold and BNR.FONT_VI_BOLD or BNR.FONT_VI), size, "") and font then
         -- not loaded yet (right after logging in, or a new file before a game restart): Fira for now,
         -- and try again each time the letter is painted

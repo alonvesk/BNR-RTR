@@ -1025,6 +1025,7 @@ function UI:buildMain()
     frame.noteBox:SetScript("OnTextChanged", function(self)
         frame.noteHint:SetShown(self:GetText() == "" and not self:HasFocus())
     end)
+    BNR:keepReadable(frame.noteBox, true)
     frame.noteBox:SetScript("OnEditFocusGained", function() frame.noteHint:Hide() end)
     frame.noteBox:SetScript("OnEditFocusLost", function(self) frame.noteHint:SetShown(self:GetText() == "") end)
     frame.signButton = Style:button(signup, "Sign up", 104, function()
@@ -1180,11 +1181,14 @@ function UI:buildMain()
     frame.deleteButton = Style:button(right, "Cancel raid", 110, function()
         local event = BNR:getEvent(UI.selected)
         if event then
-            -- a raid over several days: this day and the ones after it are cancelled, the earlier ones leave the list
+            -- a raid over several days: this day and the ones after it are cancelled, the one before it shows again
             local days = #BNR:chainOf(event)
             if days > 1 then
-                BNR:popup("BNRRAID_DELETE", "Cancel |cffffd040%s|r?\nIt runs over %s days: this day and every day after it are cancelled, the earlier days leave the raid list, with their sign-ups and teams.\nHistory keeps the days that were played.",
-                    "Cancel all", "No", nil, event.title, tostring(days), { id = event.id, chain = true })
+                local text = BNR:chainPosition(event) == days
+                    and "Cancel |cffffd040%s|r?\nOnly this day is cancelled. The day before it is back in the raid list (Ended, when it was played)."
+                    or "Cancel |cffffd040%s|r?\nIt runs over %s days: this day and every day after it are cancelled. The earlier days stay."
+                BNR:popup("BNRRAID_DELETE", text,
+                    BNR:chainPosition(event) == days and "Yes" or "Cancel all", "No", nil, event.title, tostring(days), { id = event.id, chain = true })
             else
                 BNR:popup("BNRRAID_DELETE", "Cancel |cffffd040%s|r?\nEveryone will see it is cancelled.", "Yes", "No", nil, event.title, nil, event.id)
             end
@@ -1575,6 +1579,10 @@ function UI:refreshMain()
     -- (1.1.11: an ended raid shows only when it started, no "started ... ago")
     local countdown = BNR:isEnded(event) and ""
         or ((BNR:hasStarted(event) and "|cffff9933" or "|cff70ff70") .. BNR:countdown(event.time) .. "|r   ")
+    local ends = countdown ~= "" and BNR:expectedEnd(event)
+    if ends then
+        countdown = countdown:gsub("%s+$", "") .. "  |cffb0b0b0·  " .. T("ends about %s"):format(BNR:clockText(ends)) .. "|r"
+    end
     frame.raidWhen:SetText(("%s%s"):format(several and "" or (BNR:whenText(event.time) .. "  "), countdown))
     local note = teams > 1 and ("|cffb0b0b0" .. T("%d teams of %d") .. "|r   "):format(teams, BNR:raidSize(event))
         or ("|cffb0b0b0" .. T("%d players") .. "|r   "):format(BNR:raidSize(event))

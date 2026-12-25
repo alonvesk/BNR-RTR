@@ -1,5 +1,28 @@
 # Blades and Roses Ready to Raid (BNR RTR) - Changelog
 
+## 1.2.1
+- **New tab "Boss list" on the raid page**: the raid's bosses, which ones the team has killed this week (its leader's
+  lockout) and which ones you have, each with its portrait and check / cross / ! marks, and one line on top: green = your lockout matches; yellow = the team killed
+  bosses you haven't (joining, you lose them); red = you killed bosses the team hasn't (you may not get in). It only
+  warns, you can always sign up. "Continue" keeps the progress, also with another leader. When nobody online knows
+  the leader's lockout the tab says so. An ended raid keeps its result, also when its leader has an older version (as
+  long as someone of the team has this one). Hidden bosses (Umbrinoth) are listed dimmed: no lockout has them.
+- **Raid history shows the bosses killed** ("Boss 12/13"), kept for 60 days with the raid; in a raid, hover it for the
+  names. Raids from before this version have none.
+- Raid history: clicking a name no longer switches came / didn't come (a click by mistake changed it for the whole
+  guild). "Removed at the weekly reset" is shown inside the raid, not in the list.
+- **Cancelling a "Continue" day brings the day before it back** to the Ended tab (it used to leave the raid list with
+  it). It stays ended and can be continued again.
+- **Expected length** of a raid (optional, 1 to 6 hours) when making or editing it: Raid info then shows "ends about
+  23:30" in everyone's own time. For information only, the raid doesn't end because of it.
+- Raid info: "Sign-ups" and "Team" have a row each, so the last number is no longer cut off.
+- Fixed: switching the language with the "New raid" page open left some of its lines in the old language.
+- Fixed: raid names and notes written in Vietnamese showed boxes instead of letters on English screens.
+- Fixed: in the raid history, a member of the team who didn't come showed as "Unknown" to everyone but the leader, and
+  the raid as "Nobody tracked this raid's group". Raids already in the history are put right too.
+- Fixed: logging in inside a dungeon or during a fight was reported to the officers as trouble catching up ("not
+  sent"), and then the slow old way was used. Now the addon waits and catches up as soon as you are out.
+
 ## 1.2.0
 - **Catching up after logging in is much lighter.** You get only what you missed, compressed: a few messages
   instead of often more than a hundred. It works between members on this version; with older versions it goes the

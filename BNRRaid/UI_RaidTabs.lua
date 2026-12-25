@@ -9,6 +9,7 @@ local _, BNR = ...
 --   Under it the leader's note: its own box with a scroll bar; links in it are blue, a click copies them.
 --   Under that the leader's letter (question Yes / No, bench, not taken).
 -- The header is in its own framed box (user, 21 Dec).
+--   "Boss list" (1.2.1): UI_Bosses.lua.
 --   "Sign-up list (n)": the "Your sign-up" bar (its form drops from it) beside the list's bar, everyone's
 --   sign-ups (with a Note column), Ask someone.
 -- The window opens on "Raid info"; picking another raid keeps the tab shown (user, 21 Dec).
@@ -63,6 +64,12 @@ function UI:buildDetailTabs(frame, right)
     end)
     frame.signupTab:SetWidth(170)
     frame.signupTab:SetPoint("LEFT", frame.infoTab, "RIGHT", 4, 0)
+    frame.bossTab = newTab(right, function()
+        UI:showDetailTab("bosses")
+    end)
+    frame.bossTab:SetWidth(150)
+    frame.bossTab:SetPoint("LEFT", frame.signupTab, "RIGHT", 4, 0)
+    UI:buildBossPane(frame, right) -- (1.2.1: UI_Bosses.lua)
     return info, signups
 end
 
@@ -178,8 +185,8 @@ end
 -- The "Raid info" box
 ---------------------------------------------------------------------------
 local ROW_H = 21
-local LABEL_W = 150
-local INFO_ROWS = { "Raid", "Leader", "Date", "Min GS", "Sign-ups" }
+local LABEL_W = 116 -- (1.2.1, user, 24 Dec: 150 left a wide gap; the longest is "Tình trạng của bạn:", about 110)
+local INFO_ROWS = { "Raid", "Leader", "Date", "Min GS", "Sign-ups", "Team" }
 
 local function rowLabel(box, index, text)
     local label = BNR:newText(box, "GameFontNormal")
@@ -283,7 +290,7 @@ function UI:paintInfoBox(event)
     local teams = BNR:teamCount(event)
     box.labels[2]:SetText(T(teams > 1 and "Leaders:" or "Leader:"))
     box.values[2]:SetText(UI.leaderNames(event))
-    -- Min GS; signed up (per role) | in the team (per role)
+    -- Min GS; signed up (per role); in the team (per role): a row each (1.2.1: one row was cut at the end)
     local signed = {}
     for _, entry in pairs(event.signups or {}) do
         if not entry.guest and not BNR:askDeclined(entry) and not CANCELLED[BNR:stateOf(event, entry) or ""] then
@@ -292,10 +299,10 @@ function UI:paintInfoBox(event)
     end
     local team = BNR:teamMembers(event)
     box.values[4]:SetText((event.minGS or 0) > 0 and ("|cffffd040" .. event.minGS .. "|r") or "-")
-    -- (the words in the colors of the sign-up list: Signed up light blue, In team teal)
-    box.values[5]:SetText(("|cff%s%s|r   %d   %s     |cffb0b0b0|||r     |cff%s%s|r   %d/%d   %s"):format(
-        BNR.STATES.signed.color, T("Signed up"), #signed, rolesText(roleCounts(signed)),
-        BNR.STATES.team.color, T(teams > 1 and "All teams" or "Team"), #team, BNR:raidSize(event) * teams, rolesText(roleCounts(team))))
+    -- (the numbers in the colors of the sign-up list: signed up light blue, in team teal)
+    box.values[5]:SetText(("|cff%s%d|r   %s"):format(BNR.STATES.signed.color, #signed, rolesText(roleCounts(signed))))
+    box.labels[6]:SetText(teams > 1 and "All teams:" or "Team:")
+    box.values[6]:SetText(("|cff%s%d/%d|r   %s"):format(BNR.STATES.team.color, #team, BNR:raidSize(event) * teams, rolesText(roleCounts(team))))
 
     -- my state and its button
     local mine = BNR:mySignup(event)
@@ -441,6 +448,7 @@ function UI:buildNoteBox(frame, info)
     -- clickable links in the text, when the game has them for any frame
     holder.inline = content.SetHyperlinksEnabled ~= nil
     holder.body = content:CreateFontString(nil, "OVERLAY", "BNRRP_GameFontHighlight")
+    BNR:keepReadable(holder.body)
     holder.body:SetPoint("TOPLEFT", 0, 0)
     holder.body:SetJustifyH("LEFT")
     holder.body:SetWordWrap(true)
@@ -506,6 +514,7 @@ local function noteText(holder, index)
     local text = holder.texts[index]
     if not text then
         text = holder.content:CreateFontString(nil, "OVERLAY", "BNRRP_GameFontHighlight")
+        BNR:keepReadable(text)
         text:SetJustifyH("LEFT")
         text:SetWordWrap(true)
         holder.texts[index] = text
@@ -804,7 +813,7 @@ end
 -- The tabs
 ---------------------------------------------------------------------------
 function UI:showDetailTab(which)
-    which = which == "signups" and "signups" or "info"
+    which = (which == "signups" or which == "bosses") and which or "info"
     if which ~= self.detailTab and self.signupDropOpen then
         self.signupDropOpen = false -- (the other tab: the form folds up)
         self.editMine = nil
@@ -826,13 +835,20 @@ function UI:paintDetailTabs(event)
         self.detailTab = "info"
     end
     local onList = self.detailTab == "signups"
-    frame.infoPane:SetShown(not onList)
+    local onBosses = self.detailTab == "bosses"
+    frame.infoPane:SetShown(not onList and not onBosses)
+    frame.bossPane:SetShown(onBosses)
     frame.signupPane:SetShown(onList)
     frame.infoTab.text:SetText(T("Raid info"))
     frame.signupTab.text:SetText(T("Sign-up list (%d)"):format(BNR:stateCounts(event).total or 0))
+    frame.bossTab.text:SetText(T("Boss list"))
     if UI.setTabLook then
-        UI.setTabLook(frame.infoTab, not onList)
+        UI.setTabLook(frame.infoTab, not onList and not onBosses)
+        UI.setTabLook(frame.bossTab, onBosses)
         UI.setTabLook(frame.signupTab, onList)
     end
     self:paintInfoBox(event)
+    if onBosses then
+        self:paintBossPane(event)
+    end
 end

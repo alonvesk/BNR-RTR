@@ -2,7 +2,7 @@
 local ADDON_NAME, BNR = ...
 _G.BNRRaidPlanner = BNR
 
-BNR.version = "1.2.0"
+BNR.version = "1.2.1"
 BNR.prefix = "BNRRaid"
 BNR.MEDIA = "Interface\\AddOns\\" .. ADDON_NAME .. "\\Media\\"
 BNR.EMBLEM = BNR.MEDIA .. "Emblem"
@@ -21,6 +21,7 @@ BNR.defaults = {
         sound = true,
     },
     gear = {},       -- [nameKey] = { t, ilvl, gs, items = { [slot] = "id:enchant:suffix" } } (any guild)
+    bossNames = {},  -- [raidKey] = the bosses' names as this game gives them (Bosses.lua)
     guilds = {},     -- ["Guild-Realm"] = that guild's data (below): an alt in another guild sees none of it
 }
 
@@ -36,6 +37,7 @@ BNR.GUILD_DEFAULTS = {
     addonUsers = {}, -- [nameKey] = last time their addon was heard
     versions = {},   -- [nameKey] = the BNR RTR version they last logged in with
     myTrouble = {},  -- my own last trouble catching up (SyncReport.lua), kept 7 days
+    bossEnds = {},   -- [eventID] = the bosses down when that raid ended (Bosses.lua), as long as its card
     troubles = {},   -- [nameKey] = trouble others reported (officers only)
 }
 

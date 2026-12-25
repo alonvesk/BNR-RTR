@@ -216,6 +216,20 @@ BNR:whenFree(function()
     end
 end)
 
+-- my own messages that begin with this and still wait: how many (drop: taken out, they are out of date)
+function BNR:waitingToSend(prefix, drop)
+    local count = 0
+    for index = #self.outbox, 1, -1 do
+        if self.outbox[index]:sub(1, #prefix) == prefix then
+            count = count + 1
+            if drop then
+                table.remove(self.outbox, index)
+            end
+        end
+    end
+    return count
+end
+
 -- a message as it is (packed data: nothing in it is cleaned or cut; Sync.lua)
 -- (answer: before the old-way answers that wait - it is a few messages, they can be hundreds)
 function BNR:sendRaw(message, answer)
@@ -365,7 +379,7 @@ function BNR:sendEvent(event)
     end
     -- (+ the raid it continues, in this short message so it is never cut off; older versions ignore it)
     if event.status ~= "deleted" then -- (a cancelled raid: who leads it doesn't matter any more)
-        self:send("LD", event.id, event.rev, table.concat(extra, ","), event.continues or "")
+        self:send("LD", event.id, event.rev, table.concat(extra, ","), event.continues or "", event.lasts or "") -- (+ 1.2.1: the expected length)
     end
 end
 
@@ -952,7 +966,7 @@ BNR.comm.PONG = function()
     end
 end
 
-BNR.comm.LD = function(sender, id, rev, list, continues)
+BNR.comm.LD = function(sender, id, rev, list, continues, lasts)
     local event = BNR:getEvent(id, true)
     rev = tonumber(rev) or 0
     if not event or rev < (event.leadersRev or 0) then
@@ -961,6 +975,10 @@ BNR.comm.LD = function(sender, id, rev, list, continues)
     event.leadersRev = rev
     if continues and continues ~= "" then
         event.continues = continues
+    end
+    lasts = tonumber(lasts) -- (none from an older version or when not known there: what I have stays)
+    if lasts and (lasts == 0 or (lasts >= 60 and lasts <= 360)) then
+        event.lasts = math.floor(lasts)
     end
     event.leaders2 = {}
     local index = 0

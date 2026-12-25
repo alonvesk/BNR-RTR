@@ -141,27 +141,13 @@ function BNR:writeHistory(event, cancelled, team)
     end
     self.db.history[id] = entry
     self.db.tracking[id] = nil
+    if not cancelled then
+        self:writeBossEnds() -- (what was killed, into the entry before it is sent)
+        self:bossesToHistory(id)
+    end
     self:sendHistory(entry)
     self:refreshAll()
     return entry
-end
-
--- Officers / the leader: fix who was there
-function BNR:toggleAttended(entry, key)
-    local member = entry.members[key]
-    if not member then
-        return
-    end
-    member.attended = not member.attended
-    entry.t = nextStamp(entry.t)
-    if not self.testMode then
-        self:sendHistory(entry)
-    end
-    self:refreshAll()
-end
-
-function BNR:canEditHistory(entry)
-    return entry and (self:amOfficer() or self:sameName(entry.leader, self:me())) or false
 end
 
 -- GM / officers: take a raid out of the history, for the whole guild (test raids made by mistake...).
@@ -259,7 +245,27 @@ function BNR:attendanceOf(name)
     return came, total
 end
 
+-- (1.2.1) Until 1.2.0 "didn't come" arrived as "unknown" (and was stored and passed on like that): the whole raid
+-- then read "nobody tracked", and absences weren't counted. Someone's minutes = the group was watched, so whoever
+-- is still "unknown" didn't come (or an officer said so).
+local function settleAbsent(entry)
+    local watched = false
+    for _, member in pairs(entry.members or {}) do
+        watched = watched or (member.minutes or 0) > 0
+    end
+    if watched then
+        for _, member in pairs(entry.members) do
+            if member.attended == nil then
+                member.attended = false
+            end
+        end
+    end
+end
+
 function BNR:pruneHistory()
+    for _, entry in pairs(self.db.history) do
+        settleAbsent(entry)
+    end
     local cutoff = self:now() - KEEP_DAYS * 86400
     for id, entry in pairs(self.db.history) do
         if (entry.time or 0) < cutoff then
@@ -270,7 +276,7 @@ end
 
 ---------------------------------------------------------------------------
 -- Sending / receiving
---   AH id t raid time leader host cancelledBy cancelledAt title      the raid
+--   AH id t raid time leader host cancelledBy cancelledAt title autoRemoved bosses      the raid
 --   AN id t name/class/role/planned/attended/minutes;... its members (several messages)
 --   HAVE id,id,...                                       "I have these" (after login)
 ---------------------------------------------------------------------------
@@ -281,7 +287,8 @@ end
 
 function BNR:sendHistory(entry)
     self:send("AH", entry.id, entry.t, entry.raid or "", entry.time or 0, entry.leader or "", entry.host or "",
-        entry.cancelledBy or "", entry.cancelledAt or 0, entry.title or "", entry.autoRemoved and "1" or "")
+        entry.cancelledBy or "", entry.cancelledAt or 0, entry.title or "", entry.autoRemoved and "1" or "",
+        entry.bosses and ("%d"):format(entry.bosses) or "")
     local chunk = {}
     local length = 0
     local function flush()
@@ -301,8 +308,12 @@ function BNR:sendHistory(entry)
     flush()
 end
 
-BNR.comm.AH = function(sender, id, t, raid, time, leader, host, cancelledBy, cancelledAt, title, autoRemoved)
+BNR.comm.AH = function(sender, id, t, raid, time, leader, host, cancelledBy, cancelledAt, title, autoRemoved, bosses)
     t = tonumber(t) or 0
+    bosses = tonumber(bosses) -- (1.2.1; nil: not known, or from an older version)
+    if bosses and (bosses < 0 or bosses >= 2 ^ 30 or bosses ~= math.floor(bosses)) then
+        bosses = nil
+    end
     leader = BNR:normalizeName(leader)
     if not id or id == "" then
         return
@@ -317,7 +328,13 @@ BNR.comm.AH = function(sender, id, t, raid, time, leader, host, cancelledBy, can
     end
     if entry and (entry.t or 0) >= t then
         if (entry.t or 0) == t then
-            BNR.historyWanted[id] = nil -- (someone else is sending this very one)
+            if bosses and not entry.bosses and not entry.cancelledBy then
+                entry.bosses = bosses
+                BNR:refreshAll()
+            end
+            if bosses or not entry.bosses then -- (theirs lacks the bosses: mine is still worth sending)
+                BNR.historyWanted[id] = nil -- (someone else is sending this very one)
+            end
         end
         return
     end
@@ -328,7 +345,8 @@ BNR.comm.AH = function(sender, id, t, raid, time, leader, host, cancelledBy, can
     BNR.db.history[id] = { id = id, t = t, raid = raid ~= "" and raid or nil, time = tonumber(time) or 0,
         leader = leader, title = title, members = {}, from = BNR:nameKey(sender), host = BNR:normalizeName(host),
         cancelledBy = BNR:normalizeName(cancelledBy), cancelledAt = tonumber(cancelledAt) ~= 0 and tonumber(cancelledAt) or nil,
-        autoRemoved = autoRemoved == "1" or (entry and entry.autoRemoved) or nil }
+        autoRemoved = autoRemoved == "1" or (entry and entry.autoRemoved) or nil, bosses = bosses or (entry and entry.bosses) or nil }
+    BNR:bossesToHistory(id)
     BNR:cancelPending("H" .. id)
     BNR.historyWanted[id] = nil -- someone else sent it: not again from here
     BNR:refreshAll()
@@ -345,12 +363,17 @@ BNR.comm.AN = function(sender, id, t, data)
     for packed in (data or ""):gmatch("[^;]+") do
         local name, class, role, planned, attended, minutes = strsplit("/", packed)
         local key = BNR:nameKey(name)
+        local came -- (nil: nobody watched the group)
+        if attended == "1" or attended == "0" then
+            came = attended == "1"
+        end
         if key then
             entry.members[key] = { name = BNR:normalizeName(name), class = class ~= "" and class or nil, role = role ~= "" and role or nil,
-                planned = planned == "1", attended = attended == "1" and true or (attended == "0" and false or nil),
+                planned = planned == "1", attended = came,
                 minutes = tonumber(minutes) or 0 }
         end
     end
+    settleAbsent(entry) -- (from an older version)
     BNR:refreshAll()
 end
 

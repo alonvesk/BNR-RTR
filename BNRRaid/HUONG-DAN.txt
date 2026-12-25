@@ -11,12 +11,17 @@ Sau khi đăng nhập (mỗi 12 tiếng một lần) một bảng nhỏ các rai
   Tắt / bật: ô tick ở cuối danh sách raid.
 
 THÀNH VIÊN
-1. Chọn raid ở danh sách bên trái. Trang raid bên phải có 2 tab:
+1. Chọn raid ở danh sách bên trái. Trang raid bên phải có 3 tab:
    - Thông tin raid: raid, leader, ngày giờ, GS tối thiểu, số người đăng ký / trong team, tình trạng của bạn
      (nút Đăng ký / Hủy đăng ký). Dưới là ghi chú của leader: link màu xanh, bấm vào để chép (Ctrl+C).
      Dưới ghi chú là thư của leader nếu có (câu hỏi Có / Không, dự bị, không được chọn).
    - Danh sách đăng ký: thanh "Đăng ký của bạn" (đã đăng ký thì ghi tình trạng của bạn) - bấm vào để mở khung
      đăng ký; cột Ghi chú có icon tờ giấy, rê chuột vào để đọc ghi chú của người đó.
+   - Danh sách boss: số lớn ở trên là số boss team đã giết trong tuần. Mỗi boss một khung có hình. Dòng Team = lockout của leader, dòng Bạn = lockout của bạn.
+     Hình xám có dấu X: team đã giết boss đó. Dòng Bạn: dấu check = đã giết như team; ! vàng = team đã giết mà bạn chưa
+     (vào raid sẽ mất boss đó); ! đỏ trong vòng tròn = bạn đã giết mà team chưa (có thể không vào được raid); không dấu = cả hai chưa
+     giết. Rê chuột vào dòng Bạn để đọc ý nghĩa. Câu trên cùng tóm tắt lại. Chỉ nhắc, vẫn đăng ký được. Dấu ? = chưa biết.
+     Khung mờ là boss ẩn (vd Umbrinoth): game không ghi vào lockout nên không biết ai đã giết.
    Raid đã xong chỉ còn xem: không ai đăng ký, sửa hay xếp team được nữa (ổ khóa cạnh tên raid).
 2. Chọn spec ở tab Mainspec: mỗi icon tròn là một spec của class bạn, ô nhỏ ở góc là vai trò
    (vd Druid: DPS (Balance), DPS (Feral Combat), Tank (Feral Combat), Heal (Restoration)). Spec theo talent đang dùng
@@ -65,6 +70,8 @@ OFFICER / LEADER
   chỉ sửa / hủy / chia team raid của chính mình.
 - "Tạo raid": chọn raid, leader (gõ tên để tìm; ô trống thì người rank Raid Leader hiện đầu,
   cuối tên có chữ GM / Officer / Raid Leader), ngày (lịch), giờ, GS tối thiểu, ghi chú.
+  "Dự kiến kéo dài" (không bắt buộc, 1 đến 6 tiếng): Thông tin raid hiện thêm "dự kiến xong 23:30" theo giờ máy mỗi người.
+  Chỉ để tham khảo, tới giờ đó raid không tự kết thúc.
   Leader phải cài addon BNR RTR (có dấu X đỏ nếu chưa). Ô leader trống thì không lưu được.
   Mỗi team theo sĩ số raid (Barrow Deeps 10, Hyjal Summit 20, Onyxia 40).
   (Tạm tắt từ 1.1.10, chỉ còn trong bản beta; raid nhiều team đã có vẫn hiện và sửa được như cũ.)
@@ -86,8 +93,8 @@ OFFICER / LEADER
   là ô chọn ngày (ngày trước ở trên, đỏ khi đã qua; ngày sau ở dưới; ngày đang tới màu xanh lá).
   GM/Officer (không phải leader của raid) bấm "Đánh tiếp": luôn hiện "Hãy để Leader của raid này là X bấm", chọn
   "Vẫn chọn" hoặc "Hủy" (tránh 2 người cùng bấm tạo 2 raid giống nhau). Leader bấm thì vào thẳng.
-  Ngày đã đánh và đã có ngày tiếp thì không sửa / hủy / đánh tiếp được. Hủy ngày mới nhất = hủy cả chuỗi
-  (bảng hỏi "Hủy cả chuỗi"; Lịch sử vẫn giữ các ngày đã đánh).
+  Ngày đã đánh và đã có ngày tiếp thì không sửa / hủy / đánh tiếp được. Hủy ngày mới nhất: chỉ ngày đó
+  bị hủy, ngày trước trở về tab Đã xong (vẫn khóa, không mở lại) và Đánh tiếp lại được.
 - "Gửi thư mời" (dưới danh sách đăng ký, raid chưa bắt đầu): mời người chưa đăng ký. Bấm vào ô hoặc mũi tên nhỏ để
   mở danh sách thành viên có cài BNR RTR (cả người offline; màu class, icon spec, GS; dấu cảnh báo khi họ có raid
   khác), lăn chuột để cuộn, bấm ra ngoài để đóng. Chọn tên rồi "Gửi thư": họ được đăng ký với vai trò đã biết
@@ -121,7 +128,7 @@ LỊCH SỬ
   trong nhóm từ 5 phút trở lên = có mặt). Raid vào "Lịch sử" khi kết thúc (Kết thúc raid, Đánh tiếp, hoặc 6 tiếng
   sau giờ bắt đầu): ai có mặt, ai vắng, ai vào thay, người tạo. Raid đã đánh khung xanh; raid bị hủy khung đỏ, chỉ
   ghi "Đã bị hủy bởi X". Raid đã ghi là đã đánh thì không bị đổi thành đã hủy.
-- Officer / leader bấm vào một dòng để sửa có mặt / vắng.
+- "Boss 12/13": số boss team đã giết khi raid kết thúc. Mở raid đó ra, rê chuột vào để xem tên. Raid trước bản 1.2.1 không có.
 - GM/Officer: chuột phải vào một raid trong Lịch sử, chọn "Xóa khỏi lịch sử" (hỏi lại trước khi xóa). Xóa cho cả guild,
   không khôi phục được; raid đã xóa không tính vào tỉ lệ có mặt. Người còn dùng bản cũ vẫn thấy cho tới khi cập nhật.
 - Lịch sử giữ 60 ngày (tỉ lệ có mặt cũng tính trong 60 ngày). Raid có thẻ tự xóa sau reset tuần có ghi chú "Tự xóa sau reset".

@@ -2,7 +2,7 @@
 ## Title: Blades and Roses Ready to Raid |cff967FD2(BNR RTR)|r
 ## Notes: Guild raid planner for WoW Forever: officers plan raids with a leader, members sign up with role and gear (iLvl / GearScore), the leader builds the team and members confirm, raid history with attendance. English / Tieng Viet.
 ## Author: alonvesk
-## Version: 1.2.0
+## Version: 1.2.1
 ## IconTexture: Interface\AddOns\BNRRaid\Media\Logo
 ## SavedVariables: BNRRaidDB
 
@@ -18,8 +18,10 @@ Talents.lua
 Events.lua
 History.lua
 Lockouts.lua
+Bosses.lua
 UI_Main.lua
 UI_RaidTabs.lua
+UI_Bosses.lua
 UI_RaidList.lua
 UI_Reminder.lua
 UI_Notify.lua

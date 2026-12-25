@@ -230,6 +230,7 @@ local ROUNDS = 4       -- asked again after an answer (someone else may have mor
 local WAIT_ANSWER = 7  -- seconds after my question went out (over 8: a busy 1.1.12 ignores the old question)
 local SPREAD = 2.8     -- those who could answer wait up to this long (crowdWait)
 local WAIT_ECHO = 20   -- ... and for it to go out at all
+local WAIT_OUT = 100   -- ... when my own messages in front of it, or the game, hold it back
 local WAIT_FIRST, WAIT_PART = 20, 8
 local MAX_PARTS = 60
 local PACKED = { EV = true, LD = true, NT = true, SU = true, SN = true, AS = true } -- all an answer may hold
@@ -402,6 +403,27 @@ end
 
 BNR.lastSync = { way = "none", messages = 0, changes = 0 }
 
+-- (1.2.1; the guild's first real report, 24 Dec) My question didn't come back in time. In a dungeon or a fight the
+-- game holds addon messages back, or hides them: no trouble, asked again as soon as I am out (checkFree, Core.lua).
+local function notOut()
+    local waiting = BNR:waitingToSend("ZQ\t")
+    if BNR:isBusy() then
+        BNR:waitingToSend("ZQ\t", true)
+        endAsk()
+        BNR.lastSync.way, BNR.lastSync.why = "none", "busy"
+        BNR.missedComm = true
+        if waiting > 0 then
+            BNR.lastCatchUp = nil -- (it never went out: no need to keep 2 minutes between two questions)
+        end
+    elseif ask.waited < WAIT_OUT and (waiting > 0 or ask.waited == 0) then
+        ask.waited = ask.waited + WAIT_ECHO -- it still waits in line; or it is just out (a loading screen...)
+        wait(WAIT_ECHO, notOut)
+    else
+        BNR:waitingToSend("ZQ\t", true)
+        oldWay("not sent")
+    end
+end
+
 -- false: can't (the caller asks the old way)
 function BNR:askNew(round)
     if not self:newSyncOn() then
@@ -418,8 +440,9 @@ function BNR:askNew(round)
     if round == 1 then
         self.lastSync = { way = "asking", messages = 0, changes = 0 }
     end
-    ask = { rid = tostring(math.random(1, 999999)), round = round, echoed = {}, count = count, packs = {}, again = 0 }
-    wait(WAIT_ECHO, function() oldWay("not sent") end)
+    ask = { rid = tostring(math.random(1, 999999)), round = round, echoed = {}, count = count, packs = {}, again = 0, waited = 0 }
+    self:waitingToSend("ZQ\t", true) -- (one that never went out)
+    wait(WAIT_ECHO, notOut)
     for part = 1, count do
         self:sendRaw(("ZQ\t%s\t%d\t%d\t%d\t"):format(ask.rid, round, part, count) .. data:sub((part - 1) * PART + 1, part * PART))
     end
@@ -551,6 +574,7 @@ end
 local function crowdWait()
     return SPREAD * math.log(1 + 147 * math.random()) / 5 -- (147 = e^5 - 1: 0 to SPREAD)
 end
+BNR.crowdWait = crowdWait -- (Bosses.lua too)
 
 local function answer(rid, question)
     if not BNR:maySyncOthers() then

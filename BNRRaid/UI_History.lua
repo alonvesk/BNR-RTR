@@ -3,7 +3,7 @@ local _, BNR = ...
 -- History pages (right side of the main window):
 --   list of past raids (newest first): picture, name, day, leader, how many of the team came
 --   one raid: everyone of the team and anyone who joined, came / didn't come / unknown, minutes in the group.
---   Officers and the raid's leader click "came / didn't come" to fix it.
+--   Nothing to click there (1.2.1, user: a click by mistake marked him as absent, for the whole guild).
 
 local Style = BNR.Style
 local UI = BNR.UI
@@ -11,8 +11,20 @@ local UI = BNR.UI
 local ROW_H = 44
 local LINE_H = 22
 
+local CHECK = "|TInterface\\RaidFrame\\ReadyCheck-Ready:12:12:0:0|t "
+local NONE = "- "
+
 local function T(text)
     return BNR.T(text)
+end
+
+-- "Boss 12/13", gold; green when all are down; "" when not known
+local function bossText(entry)
+    local down, total = BNR:historyBosses(entry)
+    if not down then
+        return ""
+    end
+    return (down == total and "|cff40ff40" or "|cffffd040") .. T("Boss %d/%d"):format(down, total) .. "|r"
 end
 
 ---------------------------------------------------------------------------
@@ -38,6 +50,9 @@ local function newRaidRow(parent)
     row.count = BNR:newText(row, "GameFontHighlight")
     row.count:SetPoint("TOPRIGHT", -12, -6) -- on the title's line, clear of the line under it
     row.count:SetJustifyH("RIGHT")
+    row.title:SetPoint("TOPRIGHT", row.count, "TOPLEFT", -10, 1) -- (a long name is cut, never under the numbers)
+    row.title:SetJustifyH("LEFT")
+    row.title:SetWordWrap(false)
     row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
     row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     row:SetScript("OnClick", function(self, button)
@@ -105,8 +120,7 @@ function UI:showHistory()
         row:ClearAllPoints()
         row:SetPoint("TOPLEFT", 0, -(index - 1) * ROW_H)
         row.entry = entry
-        row.title:SetText((entry.title or BNR:raidInfo(entry.raid).name)
-            .. (entry.autoRemoved and ("   |cffff9933" .. T("Removed at the weekly reset") .. "|r") or ""))
+        row.title:SetText(entry.title or BNR:raidInfo(entry.raid).name) -- ("Removed at the weekly reset": inside the raid)
         row.sub:SetText(("%s %s   %s %s   %s %s"):format(BNR:dayText(entry.time or 0), BNR:clockText(entry.time or 0),
             T("Made by:"), entry.host or "-", T("Leader:"), entry.leader or "-"))
         local planned, came, unknown = BNR:historyCounts(entry)
@@ -114,6 +128,10 @@ function UI:showHistory()
             row.count:SetText("|cffff4040" .. T("Cancelled by %s"):format(entry.cancelledBy) .. "|r")
         else
             row.count:SetText(unknown and ("|cff909090" .. T("not tracked") .. "|r") or T("%d came"):format(came) .. ("  |cffb0b0b0(%s %d)|r"):format(T("team"), planned))
+            local bosses = bossText(entry)
+            if bosses ~= "" then
+                row.count:SetText(bosses .. "   " .. row.count:GetText())
+            end
         end
         -- 1.1.11: played = green frame and tint, cancelled = red (the text says it too)
         if row.SetBackdropColor then
@@ -178,12 +196,6 @@ local function newLine(parent)
     line.state:SetWidth(110)
     line.state:SetJustifyH("LEFT")
     line:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
-    line:SetScript("OnClick", function(self)
-        local entry = UI.historyEntry
-        if entry and self.key and BNR:canEditHistory(entry) and not entry.cancelledBy then
-            BNR:toggleAttended(entry, self.key)
-        end
-    end)
     line:SetScript("OnEnter", function(self)
         local entry = UI.historyEntry
         local member = entry and entry.members[self.key or ""]
@@ -192,9 +204,6 @@ local function newLine(parent)
         end
         local came, total = BNR:attendanceOf(member.name)
         local lines = { { T("Came to %d of %d raids (last 60 days)"):format(came, total), 1, 1, 1 } }
-        if BNR:canEditHistory(entry) then
-            table.insert(lines, { T("Click: came / didn't come"), 0.6, 0.6, 0.6 })
-        end
         BNR:showTip(self, "ANCHOR_RIGHT", member.name, lines)
     end)
     line:SetScript("OnLeave", function()
@@ -215,8 +224,29 @@ function UI:buildHistoryDetailPage()
     page.info:SetJustifyH("LEFT")
     page.summary = BNR:newText(page, "GameFontHighlightSmall")
     page.summary:SetPoint("TOPLEFT", page.info, "BOTTOMLEFT", 0, -4)
-    page.summary:SetPoint("RIGHT", 0, 0)
     page.summary:SetJustifyH("LEFT")
+    -- the bosses, behind it: names when hovered (user, 25 Dec)
+    page.bosses = CreateFrame("Frame", nil, page)
+    page.bosses:SetPoint("LEFT", page.summary, "RIGHT", 14, 0)
+    page.bosses:SetSize(90, 16)
+    page.bosses:EnableMouse(true)
+    page.bosses.text = BNR:newText(page.bosses, "GameFontHighlightSmall")
+    page.bosses.text:SetPoint("LEFT")
+    page.bosses:SetScript("OnEnter", function(self)
+        local down, _, list = BNR:historyBosses(UI.historyEntry)
+        if not down then
+            return
+        end
+        local lines = {}
+        for index, boss in ipairs(list) do
+            lines[index] = boss[2] and { CHECK .. boss[1], 0.25, 1, 0.25 } or { NONE .. boss[1], 0.6, 0.6, 0.6 }
+        end
+        BNR:showTip(self, "ANCHOR_BOTTOMRIGHT", self.text:GetText(), lines)
+        BNR:solidTip() -- (it lies over the list)
+    end)
+    page.bosses:SetScript("OnLeave", function()
+        BNR:hideTip()
+    end)
 
     local header = CreateFrame("Frame", nil, page)
     header:SetPoint("TOPLEFT", 0, -84)
@@ -230,13 +260,11 @@ function UI:buildHistoryDetailPage()
     end
     local list = Style:inset(page)
     list:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -2)
-    list:SetPoint("BOTTOMRIGHT", 0, 18)
+    list:SetPoint("BOTTOMRIGHT", 0, 0)
     page.scroll, page.content = Style:scrollList(list, 528)
     page.scroll:SetPoint("TOPLEFT", 4, -4)
     page.scroll:SetPoint("BOTTOMRIGHT", -22, 4)
     page.lines = {}
-    page.hint = BNR:newText(page, "GameFontDisableSmall")
-    page.hint:SetPoint("BOTTOMLEFT", 2, 2)
     return page
 end
 
@@ -263,8 +291,7 @@ function UI:showHistoryDetail(id)
     end
     page.heading:SetText(entry.title or BNR:raidInfo(entry.raid).name)
     page.info:SetText(("%s %s   %s %s   %s %s"):format(BNR:dayText(entry.time or 0), BNR:clockText(entry.time or 0),
-        T("Made by:"), entry.host or "-", T("Leader:"), entry.leader or "-")
-        .. (entry.autoRemoved and ("   |cffff9933" .. T("Removed at the weekly reset") .. "|r") or ""))
+        T("Made by:"), entry.host or "-", T("Leader:"), entry.leader or "-"))
     local planned, came, unknown = BNR:historyCounts(entry)
     if entry.cancelledBy then
         page.summary:SetText("|cffff4040" .. T("Cancelled by %s"):format(entry.cancelledBy) .. "|r"
@@ -273,6 +300,13 @@ function UI:showHistoryDetail(id)
         page.summary:SetText(unknown and T("Nobody tracked this raid's group (the leader wasn't online).")
             or T("%d came, %d in the team"):format(came, planned))
     end
+    if entry.autoRemoved then
+        page.summary:SetText((page.summary:GetText() or "") .. "   |cffff9933" .. T("Removed at the weekly reset") .. "|r")
+    end
+    local bosses = bossText(entry)
+    page.bosses.text:SetText(bosses)
+    page.bosses:SetWidth(math.max(20, page.bosses.text:GetStringWidth() or 0))
+    page.bosses:SetShown(bosses ~= "")
 
     local list = {}
     for key, member in pairs(entry.cancelledBy and {} or entry.members) do -- (a cancelled raid: no list, 1.1.11)
@@ -306,7 +340,6 @@ function UI:showHistoryDetail(id)
         page.lines[index]:Hide()
     end
     page.scroll:SetContentHeight(#list * LINE_H)
-    page.hint:SetText(BNR:canEditHistory(entry) and not entry.cancelledBy and T("Click a line to switch came / didn't come.") or "")
 end
 
 BNR:onRefresh(function()

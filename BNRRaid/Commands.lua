@@ -51,6 +51,8 @@ SlashCmdList.BNRRAID = function(message)
     elseif command == "nettest" and BNR.setTestMode then
         BNR:syncTrouble("test") -- beta: a pretend trouble, sent like a real one, gone after an hour
         BNR:print("Sent a pretend trouble report.")
+    elseif command:match("^bosstest") and BNR.bossTest then
+        BNR:bossTest(command) -- beta, in the Lab only: pretend kills (Lab.lua)
     elseif command == "gear" then
         local ilvl, gs = BNR:updateMyGear(false)
         local gear = BNR:myGear()

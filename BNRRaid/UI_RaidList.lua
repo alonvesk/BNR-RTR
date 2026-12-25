@@ -428,7 +428,7 @@ end
 -- count for its empty text).
 function UI:refreshRaidList(frame)
     -- a started raid that goes on in a "Continue" raid hides behind it (a link in the new raid's page opens it);
-    -- the newest day cancelled: the whole chain goes from the list (History keeps the days played)
+    -- the newest day cancelled: the one before it is back (Ended when it was played)
     local events, byTab = {}, { upcoming = {}, ongoing = {}, ended = {} }
     for _, event in ipairs(BNR:eventList()) do
         if BNR:shownInList(event) then -- a raid over several days: one card, the day it is at

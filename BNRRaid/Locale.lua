@@ -124,6 +124,59 @@ end
 ---------------------------------------------------------------------------
 BNR.texts = setmetatable({}, { __mode = "k" })
 
+-- (1.2.1, user, 24 Dec) English screens: a raid name or note typed in Vietnamese showed boxes, the game's fonts lack
+-- those letters. Such a text gets the Vietnamese font at the same size; the next text without them gets the game's back.
+BNR.readable = setmetatable({}, { __mode = "k" }) -- the regions looked after
+
+-- letters past Latin-1 (đ ă ơ ư, ạ ế ợ...); é, ö in names are in the game's fonts
+function BNR.needsViFont(text)
+    return type(text) == "string" and (text:find("[\196-\198][\128-\191]") or text:find("\225[\186\187]")) ~= nil
+end
+
+function BNR:fitFont(region, text)
+    if region.bnrOwnFont or not region.GetFontObject or not region.GetFont then
+        return -- (the letters have Vietnamese fonts of their own)
+    end
+    local need = self:language() ~= "vi" and BNR.needsViFont(text)
+    local own = region.bnrFont
+    if not own then
+        if not need then
+            return -- never needed it: it simply follows its font object
+        end
+        local object = region:GetFontObject()
+        local _, size, flags = region:GetFont()
+        if not (object and object.GetFont and size) then
+            return
+        end
+        local name = object.GetName and object:GetName()
+        own = { object = object, size = size, flags = flags or "",
+                bold = type(name) == "string" and FONTS[(name:gsub("^BNRRP_", ""))] }
+    end
+    -- From its first Vietnamese text on, this region's font is set by hand each time: giving it the same font object
+    -- again does nothing in the game, so the Vietnamese font stayed after switching to English (user, 24 Dec)
+    local file = need and (own.bold and self.FONT_VI_BOLD or self.FONT_VI) or own.object:GetFont()
+    if file and file ~= region:GetFont() and region:SetFont(file, own.size, own.flags) ~= false then
+        region.bnrFont = own
+    end
+end
+
+-- a text shown as typed (not translated), or a box people type in (typed = true)
+function BNR:keepReadable(region, typed)
+    self.readable[region] = true
+    if typed then
+        region:HookScript("OnTextChanged", function(box)
+            BNR:fitFont(box, box:GetText())
+        end)
+    else
+        local setText = region.SetText
+        region.SetText = function(text, words)
+            BNR:fitFont(text, words)
+            return setText(text, words)
+        end
+    end
+    return region
+end
+
 function BNR:translating(region)
     if not region or region.bnrTranslating then
         return region
@@ -132,7 +185,9 @@ function BNR:translating(region)
     local setText = region.SetText
     region.SetText = function(self, text)
         self.bnrRaw = text
-        return setText(self, BNR.T(text))
+        local shown = BNR.T(text)
+        BNR:fitFont(self, shown)
+        return setText(self, shown)
     end
     BNR.texts[region] = true
     return region
@@ -176,6 +231,12 @@ function BNR:fixTooltipFonts(tip)
             if line and line.SetFontObject then
                 local r, g, b, a = line:GetTextColor()
                 line:SetFontObject(font)
+                local need = self:language() ~= "vi" and BNR.needsViFont(line:GetText())
+                if need or line.bnrByHand then -- (once set by hand, always: see fitFont)
+                    local file, size, flags = _G[font]:GetFont()
+                    line:SetFont(need and (index == 1 and self.FONT_VI_BOLD or self.FONT_VI) or file, size or 12, flags or "")
+                    line.bnrByHand = true
+                end
                 if r then
                     line:SetTextColor(r, g, b, a)
                 end
@@ -216,6 +277,24 @@ function BNR:showTip(owner, anchor, title, lines, below)
     elseif tip.SetBackdropColor then
         tip:SetBackdropColor(0.04, 0.04, 0.06, 0.97)
     end
+    if tip.bnrSolid then
+        tip.bnrSolid:Hide() -- (one tooltip for the whole addon: only for who asks, see solidTip)
+    end
+end
+
+-- After showTip: nothing shows through (the game's own tooltip background is see-through, whatever its colour)
+function BNR:solidTip()
+    local tip = self.tip
+    if not tip or not tip.CreateTexture then
+        return
+    end
+    if not tip.bnrSolid then
+        tip.bnrSolid = tip:CreateTexture(nil, "BACKGROUND", nil, -8)
+        tip.bnrSolid:SetPoint("TOPLEFT", 3, -3)
+        tip.bnrSolid:SetPoint("BOTTOMRIGHT", -3, 3)
+        tip.bnrSolid:SetColorTexture(0.04, 0.04, 0.06, 1)
+    end
+    tip.bnrSolid:Show()
 end
 
 function BNR:hideTip()
@@ -239,12 +318,13 @@ local function popupParts(popup)
 end
 
 function BNR:popupFontOn(popup)
-    if self:language() ~= "vi" or not popup then
+    if not popup then
         return
     end
+    local vi = self:language() == "vi"
     popup.bnrFonts = {}
     for _, part in ipairs(popupParts(popup)) do
-        if part and part.GetFont then
+        if part and part.GetFont and (vi or (part.GetText and BNR.needsViFont(part:GetText()))) then
             local file, size, flags = part:GetFont()
             popup.bnrFonts[part] = { file, size, flags }
             part:SetFont(self.FONT_VI, size or 13, flags or "")
@@ -344,6 +424,12 @@ function BNR:setLanguage(code)
         if region.bnrRaw ~= nil then
             region:SetText(region.bnrRaw)
         end
+    end
+    for region in pairs(self.readable) do
+        self:fitFont(region, region:GetText())
+    end
+    if self.UI and self.UI.refreshEditor then
+        self.UI:refreshEditor() -- (the raid form isn't one of the pages refreshAll paints)
     end
     self:refreshAll()
     self:print(code == "vi" and "Ngon ngu: Tieng Viet." or "Language: English.")

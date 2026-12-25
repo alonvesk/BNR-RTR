@@ -186,6 +186,21 @@ function BNR:isOngoing(event)
     return (event.time or 0) <= now and (event.time or 0) > now - ONGOING
 end
 
+-- when this raid was continued after it started: the moment the first "Continue" day was made, a cancelled one too
+-- (user, 24 Dec: the new day cancelled, this raid is back in Ended; it never opens again). nil: never
+function BNR:continuedAt(event)
+    local start, first = event.time or 0, nil
+    for _, other in pairs(self:store()) do
+        if type(other) == "table" and event.id and other.continues == event.id and other.id ~= event.id then
+            local made = self:createdAt(other)
+            if made and made > start and (not first or made < first) then
+                first = made
+            end
+        end
+    end
+    return first
+end
+
 -- 1.1.11: three states. Ended = "End raid" (played), or 6 hours after the start, or a later day made with
 -- "Continue" after it started (the old day ends when the new one is saved).
 function BNR:isEnded(event)
@@ -195,9 +210,7 @@ function BNR:isEnded(event)
     if event.endedAt or not self:isOngoing(event) then
         return true
     end
-    local later = self:continuedBy(event)
-    local made = later and self:createdAt(later)
-    return made ~= nil and made > (event.time or 0)
+    return self:continuedAt(event) ~= nil
 end
 
 -- 1.1.12: an ended raid is read-only for everyone (GM / officers / leaders too): no sign-up, spec, note, team,
@@ -218,9 +231,8 @@ function BNR:endMoment(event)
     if event.endedAt and event.endedAt < moment then
         moment = event.endedAt
     end
-    local later = self:continuedBy(event)
-    local made = later and self:createdAt(later)
-    if made and made > start and made < moment then
+    local made = self:continuedAt(event)
+    if made and made < moment then
         moment = made
     end
     return moment
@@ -246,6 +258,19 @@ function BNR:noteLate(event, kind, key, t)
     if (event.late[id] or 0) < t then
         event.late[id] = t
     end
+end
+
+-- (1.2.1, user, 24 Dec) about how long the leader expects it to take: event.lasts, in minutes, 60..360 by 30.
+-- Shown only: nothing ends or opens because of it. 0: the leader set none; nil: not known here (came from 1.2.0)
+function BNR:expectedEnd(event)
+    local lasts = event and tonumber(event.lasts) or 0
+    return lasts > 0 and (event.time or 0) > 0 and event.time + lasts * 60 or nil
+end
+
+-- "3h", "3h 30m"
+function BNR:lengthText(minutes)
+    local hours, rest = math.floor(minutes / 60), minutes % 60
+    return rest == 0 and ("%dh"):format(hours) or ("%dh %dm"):format(hours, rest)
 end
 
 -- "upcoming" / "ongoing" / "ended" ("cancelled" for a cancelled raid)
@@ -368,7 +393,7 @@ function BNR:chainOf(event, includeDeleted)
 end
 
 -- the day a chain shows as (one card in the raid list): the running one or the next to come, else the last;
--- a chain cancelled from its newest day shows no more (History keeps the days played)
+-- its newest days cancelled: the last one before them (1.2.1, user, 24 Dec; before, the whole chain left the list)
 -- when a raid was made: its id starts with the time it was made (hex), in every version
 function BNR:createdAt(event)
     local id = event and event.id
@@ -394,7 +419,10 @@ function BNR:chainCurrent(event)
         -- not hidden behind the other one
         return event
     end
-    if all[#all].status == "deleted" then
+    while #all > 0 and all[#all].status == "deleted" do
+        table.remove(all)
+    end
+    if #all == 0 then
         return nil
     end
     local now = self:now()
@@ -446,7 +474,7 @@ function BNR:laterDays(event)
     return later
 end
 
--- cancel this day and every day after it (the earlier days leave the list: see chainCurrent)
+-- cancel this day and every day after it (the day before it shows again: see chainCurrent)
 function BNR:deleteFrom(event)
     local after = false
     for _, day in ipairs(self:chainOf(event)) do
@@ -632,6 +660,9 @@ function BNR:saveEvent(fields)
     event.title = fields.title or event.title or self:raidInfo(event.raid).name
     event.leader = fields.leader or event.leader or event.host
     event.minGS = fields.minGS or event.minGS or 0
+    if fields.lasts ~= nil then
+        event.lasts = fields.lasts
+    end
     event.note = fields.note or event.note or ""
     event.noteCut = false -- saved from here: the note is whole (sent in full, NT when long)
     event.editedBy = self:me() -- who made this change: checked by everyone's addon (see BNR.comm.EV)

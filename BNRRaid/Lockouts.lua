@@ -9,7 +9,7 @@ local _, BNR = ...
 --   lockouts[nameKey] = { t, name, raids = { [raidID] = { name, raid, expires, total, killed = { [index] = boss } } } }
 --
 --   LK0 t count                                         "my lockouts as of t" (count 0 = none)
---   LK  t raidID expires total raidKey gameName bosses   one raid; bosses "2=Chillhowl~5=..." (long lists: several LK)
+--   LK  t raidID expires total raidKey gameName bosses kills   (kills: 1.2.1, how many in all) one raid; bosses "2=Chillhowl~5=..." (long lists: several LK)
 --   LKQ                                                  "I just logged in": everyone sends theirs
 
 local WEEK = 7 * 86400
@@ -104,6 +104,9 @@ function BNR:readMyLockouts()
             local any = false
             for boss = 1, entry.total do
                 local okBoss, bossName, _, killed = pcall(GetSavedInstanceEncounterInfo, index, boss)
+                if okBoss and not secret(bossName) then
+                    self:learnBossName(key, boss, bossName) -- (every boss, killed or not: the Boss list tab)
+                end
                 if okBoss and not secret(bossName) and not secret(killed) and type(bossName) == "string" and killed then
                     entry.killed[boss] = bossName
                     any = true
@@ -164,14 +167,27 @@ function BNR:sendMyLockouts()
     if not mine then
         return
     end
-    local t = self:now()
-    mine.t = t
+    mine.t = self:now()
+    self:sendLockoutsOf(mine, "LK")
+end
+
+-- kind "LK": my own; "LR" + about: someone else's, passed on (Bosses.lua)
+function BNR:sendLockoutsOf(whose, kind, about)
+    local t = whose.t
     local count = 0
-    for _ in pairs(mine.raids) do
+    for _ in pairs(whose.raids) do
         count = count + 1
     end
-    self:send("LK0", t, count)
-    for id, entry in pairs(mine.raids) do
+    local function post(name, ...)
+        if about then
+            self:send(name, about, ...)
+        else
+            self:send(name, ...)
+        end
+    end
+    local most = about and 100 or 140 -- (the name takes room)
+    post(kind .. "0", t, count)
+    for id, entry in pairs(whose.raids) do
         local bosses = {}
         for index, boss in pairs(entry.killed) do
             table.insert(bosses, index .. "=" .. boss:gsub("[~=\t]", " "))
@@ -181,11 +197,11 @@ function BNR:sendMyLockouts()
         local chunk = {}
         local length = 0
         local function flush()
-            self:send("LK", t, id, entry.expires, entry.total, entry.raid or "", entry.name, table.concat(chunk, BOSS_SEP))
+            post(kind, t, id, entry.expires, entry.total, entry.raid or "", entry.name, table.concat(chunk, BOSS_SEP), #bosses)
             chunk, length = {}, 0
         end
         for _, part in ipairs(bosses) do
-            if length + #part > 140 and #chunk > 0 then
+            if length + #part > most and #chunk > 0 then
                 flush()
             end
             table.insert(chunk, part)
@@ -231,24 +247,46 @@ end
 ---------------------------------------------------------------------------
 -- Receiving
 ---------------------------------------------------------------------------
-BNR.comm.LK0 = function(sender, t)
+-- (1.1.11) a member doesn't keep the others' lockouts; (1.2.1) but the leaders' of the raids planned, for the
+-- Boss list tab
+function BNR:keepsLockoutsOf(name)
+    return self:sameName(name, self:me()) or self:wantsLockouts() or self:leadsAnyRaid(name)
+end
+
+BNR.comm.LK0 = function(sender, t, count)
     t = tonumber(t) or 0
     local key = BNR:nameKey(sender)
     if not key then
         return
     end
-    if not BNR:sameName(sender, BNR:me()) and not BNR:wantsLockouts() then
-        return -- (1.1.11) a member doesn't keep the others' lockouts: they never see them
+    if not BNR:keepsLockoutsOf(sender) then
+        return
     end
     local old = BNR.db.lockouts[key]
     if old and (old.t or 0) > t then
         return
     end
+    BNR:cancelPending("LR" .. key) -- (they are here themself: nobody needs to pass it on)
     -- a fresh list: what came before is replaced (none = no lockouts any more)
-    BNR.db.lockouts[key] = { t = t, name = sender, raids = {} }
+    BNR.db.lockouts[key] = { t = t, name = sender, raids = {}, count = tonumber(count) }
+    BNR:refreshAll()
 end
 
-BNR.comm.LK = function(sender, t, id, expires, total, raidKey, gameName, bosses)
+-- the same, passed on by someone else (Bosses.lua): only when it is newer
+function BNR:lockoutHead(name, t, count)
+    local key = self:nameKey(name)
+    local old = key and self.db.lockouts[key]
+    if key and not (old and (old.t or 0) >= t) then
+        self.db.lockouts[key] = { t = t, name = name, raids = {}, count = tonumber(count) }
+        self:refreshAll()
+    end
+end
+
+BNR.comm.LK = function(sender, ...)
+    BNR:lockoutRaid(sender, ...)
+end
+
+function BNR:lockoutRaid(sender, t, id, expires, total, raidKey, gameName, bosses, kills)
     t = tonumber(t) or 0
     expires = tonumber(expires) or 0
     local entry = BNR.db.lockouts[BNR:nameKey(sender) or ""]
@@ -259,6 +297,8 @@ BNR.comm.LK = function(sender, t, id, expires, total, raidKey, gameName, bosses)
     -- ended, or from before the last weekly reset: thrown away; never kept past the next reset
     expires = math.min(expires, BNR:nextWeeklyReset())
     if expires <= now or t < BNR:lastWeeklyReset() then
+        entry.gone = entry.gone or {}
+        entry.gone[id] = true -- (it came, it just doesn't count any more)
         return
     end
     local raid = entry.raids[id]
@@ -267,6 +307,7 @@ BNR.comm.LK = function(sender, t, id, expires, total, raidKey, gameName, bosses)
             total = tonumber(total) or 0, killed = {} }
         entry.raids[id] = raid
     end
+    raid.kills = tonumber(kills) or raid.kills
     for part in (bosses or ""):gmatch("[^" .. BOSS_SEP .. "]+") do
         local index, boss = part:match("^(%d+)=(.+)$")
         if index then
@@ -303,6 +344,8 @@ function BNR:pruneLockouts()
         for id, raid in pairs(entry.raids or {}) do
             if (raid.expires or 0) <= now or (raid.expires or 0) > nextReset + 300 then
                 entry.raids[id] = nil
+                entry.gone = entry.gone or {}
+                entry.gone[id] = true
             end
         end
         if (entry.t or 0) < last then
@@ -461,9 +504,8 @@ BNR:whenLoaded(function()
             BNR:askLockouts() -- (an officer whose rank wasn't known yet 8 s after logging in: asks now)
         end
         if rankName and not BNR.testMode and not BNR:wantsLockouts() then
-            local mine = BNR:nameKey(BNR:me() or "")
-            for key in pairs(BNR.db.lockouts) do
-                if key ~= mine then
+            for key, entry in pairs(BNR.db.lockouts) do
+                if not BNR:keepsLockoutsOf(entry.name or key) then
                     BNR.db.lockouts[key] = nil
                 end
             end

@@ -61,6 +61,7 @@ local function letterCounter(parent, box, most, anchor)
         text:SetText(("|cff%s%d/%d|r"):format(color, used, most))
     end
     box:HookScript("OnTextChanged", update)
+    BNR:keepReadable(box, true)
     text.update = update
     update()
     return text
@@ -649,6 +650,19 @@ function UI:buildEditorPage()
     clockHint:SetPoint("TOPLEFT", page.hourStep, "BOTTOMLEFT", 0, -3)
     clockHint:SetText("Your own clock")
 
+    -- (1.2.1, user, 24 Dec) about how long it takes: "Not set", then 1h to 6h by 30 minutes (a raid ends by itself after 6)
+    local lengthLabel = label(page, "Expected length")
+    lengthLabel:SetPoint("LEFT", dayLabel, "LEFT", 412, 0)
+    page.lengthStep = stepper(page, 130, function(step)
+        local at = (page.lasts or 0) == 0 and 0 or page.lasts / 30 - 1 -- 0: not set, 1: 1h ... 11: 6h
+        at = (at + step) % 12
+        page.lasts = at == 0 and 0 or (at + 1) * 30
+        UI:refreshEditor()
+    end)
+    page.lengthStep:SetPoint("TOPLEFT", lengthLabel, "BOTTOMLEFT", 0, -4)
+    page.lengthHint = BNR:newText(page, "GameFontDisableSmall")
+    page.lengthHint:SetPoint("TOPLEFT", page.lengthStep, "BOTTOMLEFT", 0, -3)
+
     local gsLabel = label(page, "Min GS")
     gsLabel:SetPoint("TOPLEFT", nameLabel, "TOPLEFT", 356, 0) -- next to the name: the leader rows get the whole width
     page.gsBox = editBox(page, 80, 5, true)
@@ -875,6 +889,7 @@ function UI:showEditor(eventID)
         page.day = math.max(0, page.day)
         page.titleBox:SetText(event.title or "")
         page.gsBox:SetText(tostring(event.minGS or 0))
+        page.lasts = event.lasts -- (nil: not known here, stays so unless changed)
         page.noteBox:SetText(event.note or "")
         page.leader = BNR:leaderOf(event)
         page.teamCount = BNR:teamCount(event)
@@ -897,6 +912,7 @@ function UI:showEditor(eventID)
         page.day, page.hour, page.minute = 1, 20, 0
         page.titleBox:SetText(first.name)
         page.gsBox:SetText("0")
+        page.lasts = 0
         page.noteBox:SetText("")
     end
     page.leaderBox:SetText(page.leader or "")
@@ -931,6 +947,7 @@ function UI:showEditor(eventID)
         end
         page.titleBox:SetText(title)
         page.gsBox:SetText(tostring(source.minGS or 0))
+        page.lasts = source.lasts or 0
         page.noteBox:SetText(source.note or "")
         if not page.leaderLocked then
             page.leader = BNR:leaderOf(source)
@@ -1005,6 +1022,9 @@ function UI:refreshEditor()
     page.dayButton.text:SetText(page.day == 0 and (T("Today") .. ", " .. BNR:dayText(t)) or page.day == 1 and (T("Tomorrow") .. ", " .. BNR:dayText(t)) or BNR:dayText(t))
     page.hourStep.text:SetText(("%02d"):format(page.hour))
     page.minuteStep.text:SetText(("%02d"):format(page.minute))
+    local lasts = page.lasts or 0
+    page.lengthStep.text:SetText(lasts > 0 and BNR:lengthText(lasts) or "Not set")
+    page.lengthHint:SetText(lasts > 0 and T("ends about %s"):format(BNR:clockText(t + lasts * 60)) or "Optional")
     page.teamsInfo:SetText(T("%s is a %d player raid: its team holds %d. More people want to go? Plan another raid with its own leader, day and time."):format(raid.name, raid.size, raid.size))
     -- teams: officers choose 1..5; a Raid Leader rank makes one-team raids
     local teams = page.leaderLocked and 1 or (page.teamCount or 1)
@@ -1172,6 +1192,7 @@ function UI:saveEditor()
                 title = title,
                 time = BNR:makeTime(d.day, d.hour, d.minute),
                 minGS = tonumber(page.gsBox:GetText()) or 0,
+                lasts = page.lasts,
                 leader = page.leaderLocked and BNR:me() or typedLeader(page),
                 teams = page.leaderLocked and nil or page.teamCount,
                 leaders = (not page.leaderLocked) and chosenLeaders(page) or nil,
@@ -1193,6 +1214,7 @@ function UI:saveEditor()
         title = title,
         time = BNR:makeTime(page.day, page.hour, page.minute),
         minGS = tonumber(page.gsBox:GetText()) or 0,
+        lasts = page.lasts,
         -- raid leaders can't change the leader: their own new raids are theirs, an edit keeps it
         leader = page.leaderLocked and ((page.eventID and BNR:leaderOf(BNR:getEvent(page.eventID))) or BNR:me()) or typedLeader(page),
         teams = page.leaderLocked and nil or page.teamCount,
