@@ -184,16 +184,16 @@ local function newLine(parent)
     line.name:SetWidth(170)
     line.name:SetJustifyH("LEFT")
     line.kind = BNR:newText(line, "GameFontHighlightSmall")
-    line.kind:SetPoint("LEFT", 200, 0)
-    line.kind:SetWidth(110)
+    line.kind:SetPoint("LEFT", 198, 0)
+    line.kind:SetWidth(84)
     line.kind:SetJustifyH("LEFT")
     line.minutes = BNR:newText(line, "GameFontHighlightSmall")
-    line.minutes:SetPoint("LEFT", 310, 0)
-    line.minutes:SetWidth(70)
+    line.minutes:SetPoint("LEFT", 282, 0)
+    line.minutes:SetWidth(54)
     line.minutes:SetJustifyH("RIGHT")
     line.state = BNR:newText(line, "GameFontHighlightSmall")
-    line.state:SetPoint("LEFT", 400, 0)
-    line.state:SetWidth(110)
+    line.state:SetPoint("LEFT", 352, 0)
+    line.state:SetWidth(170)
     line.state:SetJustifyH("LEFT")
     line:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
     line:SetScript("OnEnter", function(self)
@@ -204,6 +204,12 @@ local function newLine(parent)
         end
         local came, total = BNR:attendanceOf(member.name)
         local lines = { { T("Came to %d of %d raids (last 60 days)"):format(came, total), 1, 1, 1 } }
+        if member.from then
+            lines[#lines + 1] = { T("Joined at %s, when the raid was already going."):format(BNR:clockText(member.from)), 1, 0.85, 0.45 }
+        end
+        if member.left then
+            lines[#lines + 1] = { T("Left at %s, before the raid broke up."):format(BNR:clockText(member.left)), 1, 0.85, 0.45 }
+        end
         BNR:showTip(self, "ANCHOR_RIGHT", member.name, lines)
     end)
     line:SetScript("OnLeave", function()
@@ -251,7 +257,7 @@ function UI:buildHistoryDetailPage()
     local header = CreateFrame("Frame", nil, page)
     header:SetPoint("TOPLEFT", 0, -84)
     header:SetSize(524, 16)
-    for _, column in ipairs({ { "Name", 26, 170, "LEFT" }, { "In the team?", 200, 110, "LEFT" }, { "Minutes", 310, 70, "RIGHT" }, { "Came?", 400, 110, "LEFT" } }) do
+    for _, column in ipairs({ { "Name", 26, 170, "LEFT" }, { "In the team?", 198, 84, "LEFT" }, { "Minutes", 282, 54, "RIGHT" }, { "Came?", 352, 170, "LEFT" } }) do
         local text = BNR:newText(header, "GameFontNormalSmall")
         text:SetPoint("LEFT", column[2], 0)
         text:SetWidth(column[3])
@@ -274,7 +280,10 @@ local function stateText(member, cancelled)
     elseif member.attended == nil then
         return "|cff909090" .. T("Unknown") .. "|r"
     elseif member.attended then
-        return "|cff40ff40" .. T("Came") .. "|r"
+        -- (user, 28 Dec) who joined later, who left earlier: the time, no red (nobody knows why)
+        local from, left = member.from and BNR:clockText(member.from), member.left and BNR:clockText(member.left)
+        local times = from and left and from .. " - " .. left or from and T("from %s"):format(from) or left and T("left %s"):format(left)
+        return "|cff40ff40" .. T("Came") .. "|r" .. (times and "|cffffd873, " .. times .. "|r" or "")
     end
     return "|cffff4040" .. T("Didn't come") .. "|r"
 end

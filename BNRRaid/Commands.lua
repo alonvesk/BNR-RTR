@@ -53,6 +53,8 @@ SlashCmdList.BNRRAID = function(message)
         BNR:print("Sent a pretend trouble report.")
     elseif command:match("^bosstest") and BNR.bossTest then
         BNR:bossTest(command) -- beta, in the Lab only: pretend kills (Lab.lua)
+    elseif command:match("^loottest") and BNR.lootTest then
+        BNR:lootTest(command) -- beta, in the Lab only: loot of any dungeon (Lab.lua)
     elseif command == "gear" then
         local ilvl, gs = BNR:updateMyGear(false)
         local gear = BNR:myGear()

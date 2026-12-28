@@ -7,10 +7,12 @@ local _, BNR = ...
 -- everyone of the team (came / didn't come) and anyone else who joined the group.
 --   history[id] = { id, t, raid, title, time, leader, members = { [nameKey] = { name, class, role, planned, attended, minutes } } }
 --   attended: true / false, or nil when nobody tracked the group (the leader wasn't online)
+--   from / left: (1.2.2) when they joined a raid already going / left before it broke up; nil: neither, or not known
 
 local WINDOW_BEFORE = 30 * 60
 local WINDOW_AFTER = 6 * 3600 -- (1.1.11: as long as the raid counts as running; 1.1.10 and older: 4 hours)
 local MIN_MINUTES = 5 -- minutes seen in the group (counted out of combat, once a minute)
+local EDGE = 10 * 60  -- joined / left by less than this: not worth a word
 local KEEP_DAYS = 60 -- the guild looks at who stays with it: two months
 
 local function nextStamp(old)
@@ -37,6 +39,8 @@ function BNR:trackRaids()
             -- out of combat only: in combat the game may hide unit names from addons
             local inCombat = InCombatLockdown and InCombatLockdown()
             if IsInRaid() and now >= event.time and not inCombat then
+                track.sizes = track.sizes or {} -- how big the group was, minute by minute
+                table.insert(track.sizes, { now, GetNumGroupMembers() })
                 for index = 1, GetNumGroupMembers() do
                     local unit = "raid" .. index
                     local ok, name = pcall(self.unitFullName, self, unit)
@@ -46,8 +50,9 @@ function BNR:trackRaids()
                     if name then
                         local key = name:lower()
                         local _, _, class = pcall(UnitClass, unit)
-                        local seen = track.seen[key] or { name = name, class = class, minutes = 0 }
+                        local seen = track.seen[key] or { name = name, class = class, minutes = 0, first = now }
                         seen.minutes = seen.minutes + 1
+                        seen.last = now
                         track.seen[key] = seen
                     end
                 end
@@ -82,6 +87,36 @@ function BNR:finishRaids()
     end
 end
 
+-- (user, 28 Dec: who came for whom) When someone joined a raid already going, and when they left before it broke up.
+-- "Going": from the first minute the group was nearly full (not the planned time: while inviting everyone is
+-- "late"), to the last minute half of it was still there (after the last boss everyone leaves, and "End raid" may
+-- come much later). Whole minutes, the same on every computer.
+local function groupTimes(track, start)
+    local most = 0
+    for _, size in ipairs(track and track.sizes or {}) do
+        most = math.max(most, size[2])
+    end
+    local formed, over
+    for _, size in ipairs(most > 0 and track.sizes or {}) do
+        if not formed and size[2] >= most * 0.8 then
+            formed = size[1]
+        end
+        if size[2] >= most * 0.5 then
+            over = size[1]
+        end
+    end
+    local function whole(t)
+        return start + math.floor((t - start) / 60 + 0.5) * 60
+    end
+    return function(seen)
+        if not seen or not formed then
+            return nil, nil
+        end
+        return seen.first and seen.first > formed + EDGE and whole(seen.first) or nil,
+            seen.last and seen.last < over - EDGE and whole(seen.last) or nil
+    end
+end
+
 -- cancelled: the raid was called off (by event.cancelledBy); its teams go in without came / didn't come.
 -- team: the team this entry is for (a raid of several teams gets one entry per team); nil = every team
 -- 1.1.11: a cancelled raid is only "Cancelled by X" (no member list), and a raid already in the history as
@@ -111,6 +146,7 @@ function BNR:writeHistory(event, cancelled, team)
         title = (several and team) and BNR.T("%s - Team %d"):format(event.title, team) or event.title, time = event.time,
         leader = self:leaderOf(event, team or 1), host = event.host, members = {},
         cancelledBy = cancelled and (event.cancelledBy or self:me()) or nil, cancelledAt = cancelled and self:now() or nil }
+    local timesOf = groupTimes(track, event.time or 0)
     -- the team: came or not (a cancelled raid: nobody, "Cancelled by X" says it all)
     for key, signup in pairs(cancelled and {} or event.signups or {}) do
         local inTeam = self:teamOf(event, signup.name)
@@ -122,6 +158,9 @@ function BNR:writeHistory(event, cancelled, team)
             end
             entry.members[key] = { name = signup.name, class = signup.class, role = signup.role, planned = true,
                 attended = attended, minutes = seen and seen.minutes or 0 }
+            if attended then
+                entry.members[key].from, entry.members[key].left = timesOf(seen)
+            end
         end
     end
     -- anyone else who was in the group long enough (a member came instead of someone)
@@ -131,6 +170,7 @@ function BNR:writeHistory(event, cancelled, team)
                 local signup = event.signups and event.signups[key]
                 entry.members[key] = { name = seen.name, class = seen.class, role = signup and signup.role or nil,
                     planned = false, attended = true, minutes = seen.minutes }
+                entry.members[key].from, entry.members[key].left = timesOf(seen)
             end
         end
     end
@@ -277,12 +317,15 @@ end
 ---------------------------------------------------------------------------
 -- Sending / receiving
 --   AH id t raid time leader host cancelledBy cancelledAt title autoRemoved bosses      the raid
---   AN id t name/class/role/planned/attended/minutes;... its members (several messages)
+--   AN id t name/class/role/planned/attended/minutes[/from/left];... its members (several messages)
 --   HAVE id,id,...                                       "I have these" (after login)
 ---------------------------------------------------------------------------
-local function packMember(member)
+-- (1.2.2) from / left: minutes after the raid's start; older versions ignore them
+local function packMember(member, start)
     local attended = member.attended == nil and "-" or (member.attended and "1" or "0")
     return table.concat({ member.name, member.class or "", member.role or "", member.planned and "1" or "0", attended, member.minutes or 0 }, "/")
+        .. ((member.from or member.left) and ("/%s/%s"):format(member.from and math.floor((member.from - start) / 60) or "",
+            member.left and math.floor((member.left - start) / 60) or "") or "")
 end
 
 function BNR:sendHistory(entry)
@@ -298,7 +341,7 @@ function BNR:sendHistory(entry)
         end
     end
     for _, member in pairs(entry.members) do
-        local packed = packMember(member)
+        local packed = packMember(member, entry.time or 0)
         if length + #packed + 1 > 200 then
             flush()
         end
@@ -354,23 +397,33 @@ end
 
 BNR.comm.AN = function(sender, id, t, data)
     local entry = BNR.db.history[id or ""]
-    if not entry or entry.deleted or entry.t ~= tonumber(t) or entry.from ~= BNR:nameKey(sender) then
+    if not entry or entry.deleted or entry.t ~= tonumber(t) then
         return
     end
+    -- (the same list from someone else: only the times mine lacks, it may have come through an older version)
+    local again = entry.from ~= BNR:nameKey(sender)
     if entry.cancelledBy then
         return -- 1.1.11: a cancelled raid keeps no member list (older versions still send it)
     end
     for packed in (data or ""):gmatch("[^;]+") do
-        local name, class, role, planned, attended, minutes = strsplit("/", packed)
+        local name, class, role, planned, attended, minutes, from, left = strsplit("/", packed)
+        from, left = tonumber(from), tonumber(left)
+        from = from and from >= 0 and from <= 400 and (entry.time or 0) + from * 60 or nil
+        left = left and left >= 0 and left <= 400 and (entry.time or 0) + left * 60 or nil
         local key = BNR:nameKey(name)
         local came -- (nil: nobody watched the group)
         if attended == "1" or attended == "0" then
             came = attended == "1"
         end
-        if key then
+        if key and again then
+            local member = entry.members[key]
+            if member and member.attended then
+                member.from, member.left = member.from or from, member.left or left
+            end
+        elseif key then
             entry.members[key] = { name = BNR:normalizeName(name), class = class ~= "" and class or nil, role = role ~= "" and role or nil,
                 planned = planned == "1", attended = came,
-                minutes = tonumber(minutes) or 0 }
+                minutes = tonumber(minutes) or 0, from = from, left = left }
         end
     end
     settleAbsent(entry) -- (from an older version)

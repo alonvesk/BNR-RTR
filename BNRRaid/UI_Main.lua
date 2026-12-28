@@ -1281,6 +1281,9 @@ function UI:buildMain()
     UI:refreshVersionTag()
     frame:HookScript("OnHide", function()
         UI:resetPages() -- open again on the raid view
+        if UI.loot then
+            UI.loot:Close() -- (it belongs to the raid page)
+        end
     end)
     frame:SetScript("OnShow", function()
         BNR:requestGuildRoster()

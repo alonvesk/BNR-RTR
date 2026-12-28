@@ -290,6 +290,9 @@ function UI:showGearWindow(entry)
         return
     end
     local frame = self:buildGearWindow()
+    if self.loot and self.loot:IsShown() then
+        self.loot:Close() -- (the same place: one of the two)
+    end
     if not frame.placed and self.main and self.main:IsShown() and self.main:GetRight() then
         -- first time: right of the raid planner, so it covers nothing
         frame.placed = true

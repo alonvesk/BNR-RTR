@@ -1,5 +1,25 @@
 # Blades and Roses Ready to Raid (BNR RTR) - Changelog
 
+## 1.2.2
+- **Loot in the "Boss list" tab**: a boss that dropped something gets a button "Loot (3)". It opens a small window next to
+  the raid page with each item, who got it (and the roll), and, if it was traded, who has it now. Purple and orange
+  items are shown, blue ones folded. Loot of ordinary monsters is under "Trash" at the end. It fills itself in: from the game's roll
+  list, the master looter's corpse, the chat and completed trades (up to 4 hours after the drop). Two of the same item
+  from one boss are two rows. It is kept with the leader's raid until the weekly reset.
+- **Raid history: who joined later and who left earlier**, with the time ("Came, left 21:05"), so you see who came for
+  whom. Joined more than 10 minutes after the group was formed, or left more than 10 minutes before it broke up. The
+  raid leader's addon notes it (it needs this version); raids from before have only the minutes.
+- Fixed: a message the game refused during a boss fight kept everything after it waiting until you left the raid, so the
+  guild didn't hear of the next bosses. It now goes out soon after the fight.
+- "Boss list": a boss killed with the raid's leader next to you counts for the team at once, without waiting for the
+  leader's addon.
+- Catching up after a raid night goes on as long as it brings something new (it used to stop after 4 answers and report
+  "still different", though nothing was wrong), and stops when only old data comes.
+- Fixed: a raid cancelled days ago was sent again and again to everyone who logged in, by members who had missed the
+  cancelling: the main reason for "still different". They now learn that it is cancelled.
+- When the game says "The number of messages that can be sent is limited", BNR RTR waits a few seconds.
+- Fixed: the small raid list after logging in could stay open when a fight began.
+
 ## 1.2.1
 - **New tab "Boss list" on the raid page**: the raid's bosses, which ones the team has killed this week (its leader's
   lockout) and which ones you have, each with its portrait and check / cross / ! marks, and one line on top: green = your lockout matches; yellow = the team killed

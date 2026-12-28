@@ -5,7 +5,7 @@ local ADDON, BNR = ...
 -- (user, 24 Dec) Two columns of boxes, 1 2 / 3 4 / ...: portrait, name, the team's lockout, mine.
 --   team killed: check, the portrait grey with a cross on it.  me: check = killed like the team, yellow ! = the
 --   team killed it and I didn't, red ! in a ring = I killed it and the team didn't (hover it: what that means).  No mark: nobody did.
---   Room under the texts is kept for the loot's button (part 2).
+--   (25 Dec) Bosses with loot: a button under the texts opens the loot window (UI_Loot.lua). "Trash" comes last.
 
 local Style = BNR.Style
 local UI = BNR.UI
@@ -15,6 +15,7 @@ local function T(text)
 end
 
 local CARD_W, CARD_H, GAP = 261, 62, 6
+local LOOT_H = 22 -- a row of cards with loot is this much taller: the button
 local FACE = 50
 local CHECK = "|TInterface\\RaidFrame\\ReadyCheck-Ready:16:16:0:0|t "
 local WARN = "|TInterface\\AddOns\\" .. ADDON .. "\\Media\\Alert:16:16:0:0|t " -- (a red ! in a red ring. user, 24 Dec)
@@ -96,7 +97,6 @@ local function bossCard(pane, index)
     end
     card = CreateFrame("Frame", nil, pane.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
     card:SetSize(CARD_W, CARD_H)
-    card:SetPoint("TOPLEFT", ((index - 1) % 2) * (CARD_W + GAP), -math.floor((index - 1) / 2) * (CARD_H + GAP))
     if card.SetBackdrop then
         card:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 10,
                            insets = { left = 2, right = 2, top = 2, bottom = 2 } })
@@ -147,6 +147,12 @@ local function bossCard(pane, index)
     card.hit:SetScript("OnLeave", function()
         BNR:hideTip()
     end)
+    card.loot = Style:button(card, "", 104, function()
+        UI:showLootWindow(pane.eventID, card.boss)
+    end)
+    card.loot:SetHeight(20)
+    card.loot:SetPoint("BOTTOMLEFT", 63, 8)
+    card.loot:Hide()
     pane.rows[index] = card
     return card
 end
@@ -223,7 +229,42 @@ local function summary(event, data, waiting)
     return lines
 end
 
+-- the loot buttons, and where each card goes: only rows with a button are taller
+local function placeCards(pane, event, count, loot)
+    local y = 0
+    for first = 1, count, 2 do
+        local tall = false
+        for index = first, math.min(first + 1, count) do
+            local card = pane.rows[index]
+            local rows = loot[card.boss]
+            card.loot:SetShown(rows ~= nil)
+            if rows then
+                card.loot:SetText(T("Loot (%d)"):format(#rows))
+                card:SetAlpha(1) -- (a hidden boss with loot: it did die)
+                tall = true
+            end
+        end
+        local height = CARD_H + (tall and LOOT_H or 0)
+        for index = first, math.min(first + 1, count) do
+            local card = pane.rows[index]
+            card:SetHeight(height)
+            card:ClearAllPoints()
+            card:SetPoint("TOPLEFT", (index - first) * (CARD_W + GAP), -y)
+            if card.SetBackdropBorderColor then
+                if UI:lootShown(event.id, card.boss) then
+                    card:SetBackdropBorderColor(1, 0.88, 0.35, 1)
+                else
+                    card:SetBackdropBorderColor(0.62, 0.48, 0.18, 1)
+                end
+            end
+        end
+        y = y + height + GAP
+    end
+    return y - GAP
+end
+
 local function paint(pane, event)
+    pane.eventID = event.id
     local waiting = BNR:askBossProgress(event)
     local data = BNR:bossProgress(event)
     local lines = summary(event, data, waiting)
@@ -255,6 +296,7 @@ local function paint(pane, event)
 
     for index = 1, data.total do
         local card = bossCard(pane, index)
+        card.boss = index
         local team, mine = data.team[index] == true, data.mine[index] == true
         local teamKnown = data.teamKnown or team
         setFace(card, data.faces[index])
@@ -281,9 +323,10 @@ local function paint(pane, event)
     end
     -- hidden bosses: there, but dimmed (user, 24 Dec)
     local count = data.total
-    for _, name in ipairs(data.hidden) do
+    for at, name in ipairs(data.hidden) do
         count = count + 1
         local card = bossCard(pane, count)
+        card.boss = BNR.LOOT_HIDDEN + at
         setFace(card, BNR.BOSS_FACES[name])
         card.face:SetDesaturated(true)
         card.dead:Hide()
@@ -297,10 +340,36 @@ local function paint(pane, event)
         card:SetAlpha(0.45)
         card:Show()
     end
+    -- the loot (its own data: if it fails, the bosses above are painted already)
+    local loot = {}
+    local ok, err = pcall(function()
+        BNR:askLoot(event)
+        loot = BNR:lootOf(event)
+    end)
+    if loot[BNR.LOOT_TRASH] then
+        count = count + 1
+        local card = bossCard(pane, count)
+        card.boss = BNR.LOOT_TRASH
+        card.faceID = nil
+        card.face:SetTexture("Interface\\Icons\\INV_Misc_Bag_08")
+        card.face:SetDesaturated(false)
+        card.dead:Hide()
+        card.name:SetText(T("Trash"))
+        card.team:SetText(T("Not in lockouts"))
+        card.mine:SetText("")
+        color(card.name, WHITE)
+        color(card.team, GREY)
+        card.tip = nil
+        card:SetAlpha(1)
+        card:Show()
+    end
     for index = count + 1, #pane.rows do
         pane.rows[index]:Hide()
     end
-    pane.scroll:SetContentHeight(math.ceil(count / 2) * (CARD_H + GAP) - GAP)
+    pane.scroll:SetContentHeight(placeCards(pane, event, count, loot))
+    if not ok then
+        error(err, 0)
+    end
 end
 
 -- an error in here stays in this tab: the raid, the sign-ups and the buttons are painted already

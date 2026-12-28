@@ -85,7 +85,7 @@ local function takeToken()
 end
 
 -- /rtr net: what went out, how often the game said "too many"
-BNR.net = { sent = 0, throttled = 0, refused = 0, dropped = 0, answers = 0 }
+BNR.net = { sent = 0, throttled = 0, refused = 0, dropped = 0, answers = 0, times = {} } -- (times: the last 20 sent)
 
 -- "sent", "retry" (the game can't take it right now) or "drop" (it never will)
 local function sendNow(message)
@@ -142,6 +142,10 @@ function pump()
         local result = sendNow(message)
         if result == "sent" then
             BNR.net.sent = BNR.net.sent + 1
+            table.insert(BNR.net.times, clock())
+            if #BNR.net.times > 20 then
+                table.remove(BNR.net.times, 1)
+            end
         elseif result == "drop" then
             BNR.net.dropped = BNR.net.dropped + 1
         end
@@ -158,18 +162,17 @@ function pump()
         if result == "retry" then
             BNR.outboxFails = (BNR.outboxFails or 0) + 1
             if BNR.outboxFails > 10 then
-                -- refused again and again: stop trying every 0.2 s. Busy -> wait until free; else try every 10 s.
+                -- refused again and again: stop trying every 0.2 s, try every 10 s.
+                -- (25 Dec: also in a raid. It used to wait until I left it, and the boss kills after it never got out)
                 if BNR.outboxTicker then
                     BNR.outboxTicker:Cancel()
                     BNR.outboxTicker = nil
                 end
                 BNR.outboxWaiting = true
-                if not BNR:isBusy() then
-                    C_Timer.After(10, function()
-                        BNR.outboxWaiting = nil
-                        startPump()
-                    end)
-                end
+                C_Timer.After(10, function()
+                    BNR.outboxWaiting = nil
+                    startPump()
+                end)
                 -- refused for 10 minutes outside of any instance or fight: something else is wrong, say so once
                 if not BNR:isBusy() and (BNR.outboxFails or 0) > 70 and not BNR.warnedSend then
                     BNR.warnedSend = true
@@ -192,14 +195,35 @@ end
 
 -- the game's yellow "messages are limited" line, when BNR RTR caused it just now: not shown
 -- (from your own chat or another addon it still shows)
-if ChatFrame_AddMessageEventFilter then
-    local function isThrottleLine(text)
-        if type(text) ~= "string" then
-            return false
-        end
-        return (ERR_CHAT_THROTTLED and text == ERR_CHAT_THROTTLED)
-            or text:find("number of messages that can be sent is limited", 1, true) ~= nil
+local function isThrottleLine(text)
+    if type(text) ~= "string" or (issecretvalue and issecretvalue(text)) then
+        return false
     end
+    return (ERR_CHAT_THROTTLED and text == ERR_CHAT_THROTTLED)
+        or text:find("number of messages that can be sent is limited", 1, true) ~= nil
+end
+-- (28 Dec: three of them at login, and no way to tell whose) Noted: what we had sent by then. Whoever caused it,
+-- the game is full: we keep still for about 4 seconds.
+BNR:on("CHAT_MSG_SYSTEM", function(text)
+    if not isThrottleLine(text) then
+        return
+    end
+    tokens, tokensAt = math.min(tokens, -3), clock()
+    if BNR.db then
+        local recent = 0
+        for _, at in ipairs(BNR.net.times) do
+            recent = recent + (clock() - at <= 10 and 1 or 0)
+        end
+        local noted = BNR.db.chatLimit or {}
+        BNR.db.chatLimit = noted
+        table.insert(noted, { t = BNR:now(), recent = recent, sent = BNR.net.sent, throttled = BNR.net.throttled,
+            waiting = #BNR.outbox + #BNR.outboxLow })
+        while #noted > 10 do
+            table.remove(noted, 1)
+        end
+    end
+end)
+if ChatFrame_AddMessageEventFilter then
     ChatFrame_AddMessageEventFilter("CHAT_MSG_SYSTEM", function(_, _, text)
         if BNR.lastThrottleAt and clock() - BNR.lastThrottleAt < 1.5 and isThrottleLine(text) then
             return true
@@ -778,9 +802,7 @@ function BNR:askOld()
     -- about 8; the ones left out are simply sent in full by whoever has them
     local list = {}
     for id, event in pairs(self.db.events) do
-        local stale = (event.status == "deleted" and (event.time or 0) < self:now() - 86400)
-            or ((event.time or 0) > 0 and self:isExpired(event))
-        if not stale then
+        if not ((event.time or 0) > 0 and self:isExpired(event)) then -- (long cancelled ones too: BNR:longCancelled)
             table.insert(list, event)
         end
     end
@@ -875,7 +897,7 @@ BNR.comm.REQ = function(sender, digest)
     for id, event in pairs(BNR.db.events) do
         local rev, maxT, count = BNR:eventDigest(event)
         local other = theirs[id]
-        local stale = (event.status == "deleted" and event.time < BNR:now() - 86400) or ((event.time or 0) > 0 and BNR:isExpired(event))
+        local stale = (not other and BNR:longCancelled(event)) or ((event.time or 0) > 0 and BNR:isExpired(event))
         local behind = not other or rev > other[1] or maxT > other[2] or count > other[3]
         if event.status == "deleted" then
             -- a cancelled raid: only whether they know it's cancelled matters (the cancelling raised rev;

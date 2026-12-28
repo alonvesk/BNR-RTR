@@ -226,7 +226,9 @@ end
 -- Nobody answers within a few seconds, or it goes wrong: the old way (REQ), as before 1.2.0.
 -- An older version that asks gets the old answer; small live changes are always sent the old way.
 ---------------------------------------------------------------------------
-local ROUNDS = 4       -- asked again after an answer (someone else may have more), at most this many times
+local ROUNDS = 4       -- (up to 1.2.1 an asker stops at this round: then no list that is only "different" is sent)
+local MOST_ROUNDS = 10 -- asked again as long as the answers bring something new, at most up to this round
+local MOST_STALE = 2   -- ... and after this many answers that brought nothing (someone who is behind themself): done
 local WAIT_ANSWER = 7  -- seconds after my question went out (over 8: a busy 1.1.12 ignores the old question)
 local SPREAD = 2.8     -- those who could answer wait up to this long (crowdWait)
 local WAIT_ECHO = 20   -- ... and for it to go out at all
@@ -242,9 +244,15 @@ function BNR:newSyncOn()
     return self:canPack() and self.db ~= nil and self.db.settings.newSync ~= false -- (/rtr newsync off)
 end
 
-local function gone(event) -- not kept much longer: not worth sending (as in REQ)
-    return (event.status == "deleted" and (event.rev or 0) > 0 and (event.time or 0) < BNR:now() - 86400)
-        or ((event.time or 0) > 0 and BNR:isExpired(event))
+local function gone(event) -- not kept much longer
+    return (event.time or 0) > 0 and BNR:isExpired(event)
+end
+
+-- cancelled, and its time is more than a day ago: nobody needs to hear of it, except who still has it open.
+-- (28 Dec) It must stay in my question: left out, everyone who had missed the cancelling sent me the whole raid
+-- at each login until the weekly reset ("still different"), and never learned it themself.
+function BNR:longCancelled(event)
+    return event.status == "deleted" and (event.rev or 0) > 0 and (event.time or 0) < self:now() - 86400
 end
 
 -- a number from a text; summed up over a raid it says "exactly these sign-ups and places"
@@ -335,7 +343,7 @@ function BNR:syncMissing(theirs, round)
         for id, event in pairs(BNR.db.events) do
             local other = theirs[id] or { rev = -1, t = -1, n = -1, s = -1, ot = -1, on = -1, os = -1 }
             local rev = event.rev or 0
-            if rev > 0 and not gone(event) then
+            if rev > 0 and not gone(event) and (theirs[id] or not BNR:longCancelled(event)) then
                 if rev > other.rev then
                     BNR:sendEvent(event)
                 end
@@ -346,7 +354,7 @@ function BNR:syncMissing(theirs, round)
                         -- first only what is newer than anything they have. When they ask again and it still isn't
                         -- the same, they miss something older: then this raid's whole list.
                         local newer = t > other.t
-                        if newer or n > other.n or (t == other.t and n == other.n and round < ROUNDS) then
+                        if newer or n > other.n or (t == other.t and n == other.n and round ~= ROUNDS) then
                             for _, item in ipairs(list) do
                                 if not newer or item[1] > other.t then
                                     item[3]()
@@ -425,7 +433,7 @@ local function notOut()
 end
 
 -- false: can't (the caller asks the old way)
-function BNR:askNew(round)
+function BNR:askNew(round, stale)
     if not self:newSyncOn() then
         return false
     end
@@ -440,7 +448,7 @@ function BNR:askNew(round)
     if round == 1 then
         self.lastSync = { way = "asking", messages = 0, changes = 0 }
     end
-    ask = { rid = tostring(math.random(1, 999999)), round = round, echoed = {}, count = count, packs = {}, again = 0, waited = 0 }
+    ask = { rid = tostring(math.random(1, 999999)), round = round, echoed = {}, count = count, packs = {}, again = 0, waited = 0, stale = stale or 0 }
     self:waitingToSend("ZQ\t", true) -- (one that never went out)
     wait(WAIT_ECHO, notOut)
     for part = 1, count do
@@ -496,17 +504,21 @@ local function take(who, pack)
     if not text then
         return oldWay("broken")
     end
-    local round = ask.round
+    local round, stale = ask.round, ask.stale
     endAsk()
     local last = BNR.lastSync
     last.way, last.from, last.messages = "new", who, last.messages + pack.count
-    local before = last.changes
+    local before = BNR:syncSummary()
+    local sample = {}
     BNR.unpacking = true -- (nobody else heard this in the old way: it cancels no answer to an older version)
     for line in text:gmatch("[^\n]+") do
         local fields = { strsplit("\t", line) }
         local kind = table.remove(fields, 1)
         if PACKED[kind] then
             last.changes = last.changes + 1
+            if #sample < 5 then
+                sample[#sample + 1] = kind .. " " .. table.concat(fields, " ", 1, math.min(#fields, 4))
+            end
             local ok, err = pcall(BNR.comm[kind], who, unpack(fields))
             if not ok and geterrorhandler then
                 geterrorhandler()(err)
@@ -514,9 +526,19 @@ local function take(who, pack)
         end
     end
     BNR.unpacking = nil
-    if round < ROUNDS then
-        BNR:askNew(round + 1)
-    elseif last.changes > before then
+    -- (26 Dec, the guild after a raid night: 34 people "still different") After an evening in raids everyone has
+    -- missed something else, and four answers weren't enough: go on while they bring something. An answer that changes
+    -- nothing comes from someone who is behind: no trouble of mine. What it was is kept, to look into.
+    if BNR:syncSummary() == before then
+        stale = stale + 1
+        BNR.db.syncStale = { t = BNR:now(), who = who, round = round, lines = sample }
+    end
+    if stale >= MOST_STALE then
+        return
+    end
+    if round < MOST_ROUNDS then
+        BNR:askNew(round + (round == ROUNDS - 1 and 2 or 1), stale) -- (not round 4: 1.2.1 holds back then)
+    else
         BNR:syncTrouble("still different")
     end
 end

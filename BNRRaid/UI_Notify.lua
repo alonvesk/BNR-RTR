@@ -1335,7 +1335,8 @@ function UI:clearForCombat()
             end
         end
     end
-    for _, window in ipairs({ self.main, self.gear, self.reminder }) do
+    for _, name in ipairs({ "main", "gear", "loot", "reminder" }) do
+        local window = self[name]
         if window and window.Close then
             window:Close()
         elseif window then

@@ -41,6 +41,7 @@ local ASK_AGAIN = 300  -- seconds before the same leader is asked about again
 local ASK_LATER = 1800 -- ... when I have something of this week already
 local ASK_WAIT = 10    -- ... and until "nobody knows" is said
 local SNAP_LATE = 1800 -- the leader's addon writes down the result up to this long after the end
+local SEEN_FIRST = 600 -- what a leader sends soon after a kill may have been read before it: what I saw goes first
 
 local asked = {}       -- [leaderKey .. eventID] = when
 local loadedAt = 0
@@ -120,9 +121,57 @@ local function whole(entry)
     return got >= (entry.count or 0)
 end
 
+---------------------------------------------------------------------------
+-- (25 Dec) A boss killed while the leader stood next to me: it is in their lockout too, whether their addon could
+-- tell the guild yet or not (the game refuses messages during fights). What they send later (SEEN_FIRST) goes first.
+---------------------------------------------------------------------------
+local function seenWith(leader, raidKey, since)
+    local raids = not BNR.testMode and BNR.db.teamKills[BNR:nameKey(leader or "") or ""]
+    local list, last, newest = {}, BNR:lastWeeklyReset(), 0
+    for index, t in pairs(raids and raids[raidKey] or {}) do
+        if t >= last and t + SEEN_FIRST > (since or 0) then
+            list[index] = true
+            newest = math.max(newest, t)
+        end
+    end
+    return list, newest
+end
+
+local function plain(ok, value)
+    return ok and not (issecretvalue and issecretvalue(value)) and value or nil
+end
+
+BNR:on("ENCOUNTER_END", function(id, name, _, _, success)
+    if BNR.testMode or not BNR.db or not (success == 1 or success == true) or not UnitIsVisible or not IsInRaid or not IsInGroup() then
+        return
+    end
+    local raidKey = BNR:lootPlace()
+    local index = raidKey and BNR.BOSSES[raidKey] and BNR:lootBoss(raidKey, id, name) or 0
+    if index < 1 or index >= BNR.LOOT_HIDDEN then
+        return
+    end
+    for at = 1, GetNumGroupMembers() do
+        local unit = (IsInRaid() and "raid" or "party") .. at
+        local who = plain(pcall(BNR.unitFullName, BNR, unit))
+        if who and not BNR:sameName(who, BNR:me()) and plain(pcall(UnitIsVisible, unit)) and BNR:leadsAnyRaid(who) then
+            local key = BNR:nameKey(who)
+            local raids = BNR.db.teamKills[key] or {}
+            BNR.db.teamKills[key] = raids
+            raids[raidKey] = raids[raidKey] or {}
+            raids[raidKey][index] = BNR:now()
+        end
+    end
+    BNR:refreshAll()
+end)
+
 local function myTeam(event)
     local place = event.assign and event.assign[BNR:nameKey(BNR:me() or "") or ""]
     return place and BNR:isTeam(event, place.team) and place.team or 1
+end
+
+-- (for the loot too: whose raid group this raid is)
+function BNR.progressSources(event)
+    return sourcesFor(event, myTeam(event))
 end
 
 ---------------------------------------------------------------------------
@@ -179,6 +228,13 @@ function BNR:bossProgress(event)
                     out.at = math.max(out.at or 0, entry.t or 0)
                 else
                     out.teamPart = true
+                end
+                if not before then
+                    local seen, t = seenWith(source.name, raidKey, leaderKnown and whole(entry) and entry.t or 0)
+                    take({ killed = seen }, out.team)
+                    if t > 0 then
+                        out.at = math.max(out.at or 0, t)
+                    end
                 end
             end
             out.teamKnown = not out.teamPart
@@ -404,6 +460,9 @@ local function resultFromTeam(self, event, me)
         if not (mine and mine.killed[index]) then
             return nil
         end
+        killed[index] = true
+    end
+    for index in pairs(seenWith(leader, event.raid, entry.t)) do
         killed[index] = true
     end
     for index in pairs(mine and mine.killed or {}) do

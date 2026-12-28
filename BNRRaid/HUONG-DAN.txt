@@ -22,6 +22,9 @@ THÀNH VIÊN
      (vào raid sẽ mất boss đó); ! đỏ trong vòng tròn = bạn đã giết mà team chưa (có thể không vào được raid); không dấu = cả hai chưa
      giết. Rê chuột vào dòng Bạn để đọc ý nghĩa. Câu trên cùng tóm tắt lại. Chỉ nhắc, vẫn đăng ký được. Dấu ? = chưa biết.
      Khung mờ là boss ẩn (vd Umbrinoth): game không ghi vào lockout nên không biết ai đã giết.
+   - Đồ rơi: boss có rơi đồ thì có nút "Đồ rơi (3)". Bấm vào mở cửa sổ nhỏ bên cạnh: món đồ, người nhận đầu tiên và,
+     nếu đã trade, mũi tên với tên người đang giữ (màu xanh lá). Đồ xanh dương được gấp lại. Đồ của quái nằm ở "Quái thường".
+     Addon tự ghi, không ai phải nhập; đồ giữ tới reset tuần. Trade chỉ tính trong 4 tiếng sau khi rơi.
    Raid đã xong chỉ còn xem: không ai đăng ký, sửa hay xếp team được nữa (ổ khóa cạnh tên raid).
 2. Chọn spec ở tab Mainspec: mỗi icon tròn là một spec của class bạn, ô nhỏ ở góc là vai trò
    (vd Druid: DPS (Balance), DPS (Feral Combat), Tank (Feral Combat), Heal (Restoration)). Spec theo talent đang dùng
@@ -129,6 +132,8 @@ LỊCH SỬ
   sau giờ bắt đầu): ai có mặt, ai vắng, ai vào thay, người tạo. Raid đã đánh khung xanh; raid bị hủy khung đỏ, chỉ
   ghi "Đã bị hủy bởi X". Raid đã ghi là đã đánh thì không bị đổi thành đã hủy.
 - "Boss 12/13": số boss team đã giết khi raid kết thúc. Mở raid đó ra, rê chuột vào để xem tên. Raid trước bản 1.2.1 không có.
+- "Có mặt, vào 21:08": vào sau khi nhóm đã gần đủ người hơn 10 phút. "Có mặt, rời 21:05": rời trước khi raid tan hơn 10
+  phút. Nhờ vậy biết ai vào thay ai. Cần leader dùng bản 1.2.2 trở lên; giờ có thể lệch vài phút.
 - GM/Officer: chuột phải vào một raid trong Lịch sử, chọn "Xóa khỏi lịch sử" (hỏi lại trước khi xóa). Xóa cho cả guild,
   không khôi phục được; raid đã xóa không tính vào tỉ lệ có mặt. Người còn dùng bản cũ vẫn thấy cho tới khi cập nhật.
 - Lịch sử giữ 60 ngày (tỉ lệ có mặt cũng tính trong 60 ngày). Raid có thẻ tự xóa sau reset tuần có ghi chú "Tự xóa sau reset".

@@ -352,6 +352,21 @@ function BNR:pruneLockouts()
             self.db.lockouts[key] = nil -- sent before the reset: nothing of it counts any more
         end
     end
+    for key, raids in pairs(self.db.teamKills) do
+        for raid, bosses in pairs(raids) do
+            for index, t in pairs(bosses) do
+                if t < last then
+                    bosses[index] = nil
+                end
+            end
+            if not next(bosses) then
+                raids[raid] = nil
+            end
+        end
+        if not next(raids) then
+            self.db.teamKills[key] = nil
+        end
+    end
 end
 
 ---------------------------------------------------------------------------
