@@ -7,27 +7,47 @@ local _, BNR = ...
 --   h  group loot: the game's own loot history (the boss, the winner, the roll). Every roll has a number of its own,
 --      so two of the same item from one boss are two rolls and two rows. NEVER matched by the item alone.
 --   m  master loot: the items on the corpse, when it is opened. One row per item on it, the same one after reopening.
+--      (29 Dec) The corpse has another number on every computer: a boss (once a lockout) goes without it, other corpses
+--      are matched by creature + item + time (twinOf); group.alias = { [their key] = the key of the row here }.
 --   c  the chat line "X receives loot: Y": who got an item of the two above without a known winner; else a row of its own
 --      (looted without a roll).
---   A completed trade between two players: "given to", up to 4 hours after the drop (the game's own limit).
+--   A completed trade between two players: one more step on the item's way, up to 4 hours after the drop (the game's own
+--   limit); an item that binds when equipped: 30 days.
 --
 -- Kept by leader + raid + lockout week, not by the plan: a Barrow Deeps plan whose group goes to Hyjal shows nothing
 -- of it, and the leader's Hyjal plan of the same week does.
 --   loot["leader|HYJAL|week"] = { leader, raid, week, items = { [key] = {
 --       i = "item:..", q = quality, b = boss (0 = trash, 101.. = hidden boss), t = when it dropped, w = winner, r = roll,
---       p = everyone passed, h = given to, ht = when it was given (h nil, ht set: it went back to the winner) } } }
+--       p = everyone passed, own = I hold it, wait = when I last told a trade no officer has confirmed yet,
+--       path = { { from, to, t, gold, n, giver, fromOut, toOut }, ... } } } }   every trade, the oldest first
+--         from nil: told by 1.2.2; gold: copper paid by "to" (below 0: by "from"); n: items in that trade when several;
+--         giver: told by the one who gave it; fromOut / toOut: not in the guild at that moment
 --
---   LT  leader raid week key item quality boss t winner roll passed givenTo givenAt        one row
---   LTQ leader raid week count sum                       "the tab is open: does anyone have more than this?"
---   LTP leader raid week count sum part parts data       the answer: all rows, packed
--- Older versions ignore these.
+-- (user, 29 Dec: SPEC-THEO-DOI-LOOT.md) Who got an item and its way: shown to the guild master and officers only
+-- (BNR:seesReceivers), kept by them for 30 days (the "Loot log" of the history). The others keep this week's, so nothing
+-- is lost while no officer is online, and after it only what they hold themselves or still have to tell.
+--
+--   LT  leader raid week key item quality boss t winner roll passed - -        one row (1.2.2 also: givenTo givenAt)
+--   LTQ leader raid week count sum hops hopSum          "does anyone have more than this?" (the tab is open; an officer logged in)
+--   LTP leader raid week count sum part parts data      the answer: all rows, packed
+--   LH  leader raid week (the row as in LT) path ask    a trade; ask: an officer's computer confirms it with LHK
+--   LHP leader raid week count sum part parts data      rows with their way, packed (count 0: one trade, too long for LH)
+--   LHQ leader raid week count sum hops hopSum          an officer asks the officers about an earlier week
+--   LHK leader raid week key t                          an officer has the trade of t
+-- Older versions ignore what they don't know: 1.2.2 never sees LH.
 
 local WEEK = 7 * 86400
 local EARLY = 1800            -- a group may start half an hour before the planned time
 local LATE = 1800             -- ... and the last rolls end after "End raid"
 local TRADE_TIME = 4 * 3600   -- the game lets a bound item be traded this long ...
 local TRADE_SLACK = 600       -- ... counted from getting it, we know when it dropped
+local KEEP = 30 * 86400       -- officers keep the lists, everyone the unbound items they hold
+BNR.LOOT_KEEP = KEEP
+local SAME_TRADE = 30         -- the two players of a trade tell it with times this close
+local MOST_HOPS = 40
+local WAIT_AGAIN = 600        -- no officer confirmed my trade: told again after this, then ever more rarely
 local MOST_ROWS = 250
+local CORPSE_TIME = 600       -- everyone looks into a corpse within this time
 local ROLL_TIME = 360         -- a roll without an end after this: nobody known
 local ASK_AGAIN = 1800
 local LINE = 250              -- bytes in one message
@@ -117,6 +137,11 @@ local function hash(text)
         value = (value * 31 + text:byte(index)) % 2147483647
     end
     return value
+end
+
+-- a bound item can't be traded after its 4 hours, one that binds when equipped always can
+local function bindsOnEquip(item)
+    return tonumber(safe((select(14, BNR.getItemInfo(item))))) == 2
 end
 
 ---------------------------------------------------------------------------
@@ -224,14 +249,125 @@ local function groupKey(leader, raidKey, week)
     return key and key .. "|" .. raidKey .. "|" .. week or nil
 end
 
+-- the lists of this guild, put right once (saved by an older version). The guild may be known only a while after login.
+local tidied = setmetatable({}, { __mode = "k" })
+local function lists()
+    local loot = BNR.db.loot
+    if not tidied[loot] then
+        tidied[loot] = true
+        BNR:tidyLoot(loot)
+    end
+    return loot
+end
+
 local function groupOf(place, create)
     local id = groupKey(place.leader, place.raid, place.week)
-    local group = id and BNR.db.loot[id]
+    local group = id and lists()[id]
     if id and not group and create then
         group = { leader = BNR:normalizeName(place.leader), raid = place.raid, week = place.week, items = {} }
-        BNR.db.loot[id] = group
+        lists()[id] = group
     end
     return group, id
+end
+
+---------------------------------------------------------------------------
+-- The way of an item from hand to hand
+---------------------------------------------------------------------------
+local function holderOf(item)
+    local path = item.path
+    return path and path[#path] and path[#path].to or item.w
+end
+
+local function lastTrade(item)
+    local path = item.path
+    return path and path[#path] and path[#path].t or 0
+end
+
+local function sameHop(one, other)
+    return math.abs(one.t - other.t) <= SAME_TRADE and BNR:sameName(one.to, other.to)
+        and (not one.from or not other.from or BNR:sameName(one.from, other.from))
+end
+
+local function hasHop(item, hop)
+    for _, known in ipairs(item.path or {}) do
+        if sameHop(known, hop) then
+            return true
+        end
+    end
+    return false
+end
+
+-- one trade, mine or told: put in by its time; the same one told by both players is one. True: something is new
+local function addHop(item, hop)
+    local path = item.path or {}
+    for _, known in ipairs(path) do
+        if sameHop(known, hop) then
+            local changed = false
+            if hop.from and not known.from then
+                known.from, changed = hop.from, true
+            end
+            for _, field in ipairs({ "fromOut", "toOut" }) do
+                if hop[field] and not known[field] then
+                    known[field], changed = true, true
+                end
+            end
+            -- the money: the giver's word goes first
+            if (hop.giver and not known.giver) or (hop.gold and not known.gold and not known.giver) then
+                changed = changed or hop.gold ~= known.gold or hop.n ~= known.n
+                known.gold, known.n, known.giver = hop.gold, hop.n, hop.giver
+            end
+            return changed
+        end
+    end
+    if #path >= MOST_HOPS then
+        return false
+    end
+    local at = #path + 1
+    while at > 1 and path[at - 1].t > hop.t do
+        at = at - 1
+    end
+    table.insert(path, at, hop)
+    item.path = path
+    return true
+end
+
+local function packPath(item)
+    local hops = {}
+    for index, hop in ipairs(item.path or {}) do
+        hops[index] = table.concat({ hop.from or "", hop.to, hop.t, hop.gold or "", hop.n or "",
+            (hop.giver and "g" or "") .. (hop.fromOut and "f" or "") .. (hop.toOut and "t" or "") }, "~")
+    end
+    return table.concat(hops, ";")
+end
+
+local function readPath(text, row)
+    local hops = {}
+    for part in (text or ""):gmatch("[^;]+") do
+        local from, to, t, gold, n, flags = strsplit("~", part)
+        to, t, gold, n, flags = BNR:normalizeName(to or ""), tonumber(t), tonumber(gold), tonumber(n), flags or ""
+        if to and t and #hops < MOST_HOPS and t <= BNR:now() + 600 and t >= row.t - 600 and t <= row.t + KEEP + 86400 then
+            hops[#hops + 1] = { from = BNR:normalizeName(from or ""), to = to, t = t, gold = gold ~= 0 and gold or nil,
+                n = n and n > 1 and n or nil, giver = flags:find("g", 1, true) and true or nil,
+                fromOut = flags:find("f", 1, true) and true or nil, toOut = flags:find("t", 1, true) and true or nil }
+        end
+    end
+    table.sort(hops, function(a, b)
+        return a.t < b.t
+    end)
+    return hops
+end
+
+-- (29 Dec, a Hyjal raid: 8 people looked into one boss, 2 items became 16 rows) A boss's corpse: without its number.
+-- Older versions still send it, and older saved lists have it.
+local function plainKey(key)
+    local npc, rest = (key or ""):match("^m(%d+)%-%x+:(.+)$")
+    return npc and CORPSES[tonumber(npc)] and "m" .. npc .. ":" .. rest or key
+end
+
+-- the key a row has in this list, when it came under another one
+local function keyIn(group, key)
+    key = plainKey(key)
+    return group and group.alias and group.alias[key] or key
 end
 
 local function claim(item, who)
@@ -243,6 +379,7 @@ end
 -- always different items: two of the same item told by one computer stay two.
 local function twinOf(items, key, row, who)
     local kind, now = key:sub(1, 1), kindOf(row.i)
+    local npc, nth = key:match("^m(%d+)%-%x+:.*:(%d+)$")
     local best, bestKey, bestGap
     for otherKey, item in pairs(items) do
         local other = otherKey:sub(1, 1)
@@ -255,6 +392,10 @@ local function twinOf(items, key, row, who)
                 -- (should the game number the rolls differently on another computer: only against one I saw myself.
                 -- Two told by two others under two numbers are two items.)
                 match = claims[item] ~= nil and claims[item].me and who ~= "me" and not told and sameWinner and row.r ~= nil and row.r == item.r and gap <= 300
+            elseif kind == "m" and other == "m" then
+                local otherNpc, otherNth = otherKey:match("^m(%d+)%-%x+:.*:(%d+)$")
+                match = npc ~= nil and npc == otherNpc and nth == otherNth and not told and gap <= CORPSE_TIME
+                    and (sameWinner or row.w == nil or item.w == nil)
             elseif kind == "c" and other == "c" then
                 match = not told and sameWinner and gap <= 20
             elseif other == "c" then
@@ -285,6 +426,7 @@ local function putRow(place, key, row, who)
         return nil
     end
     local items = group.items
+    key = keyIn(group, key)
     if items[key] and kindOf(items[key].i) ~= kindOf(row.i) then
         key = key .. ":" .. (kindOf(row.i):match("%d+")) -- (the game used a number again)
     end
@@ -301,6 +443,10 @@ local function putRow(place, key, row, who)
         return row, key, true
     end
     claim(item, who)
+    if at ~= key and at:sub(1, 1) == "m" and key:sub(1, 1) == "m" then
+        group.alias = group.alias or {}
+        group.alias[key] = at
+    end
     local changed = false
     if at:sub(1, 1) == "c" and key:sub(1, 1) ~= "c" then
         items[at], items[key] = nil, item -- the game's own number, and the boss it says
@@ -313,9 +459,6 @@ local function putRow(place, key, row, who)
     elseif row.p and not item.p and not item.w then
         item.p, changed = true, true
     end
-    if (row.ht or 0) > (item.ht or 0) then
-        item.h, item.ht, changed = row.h, row.ht, true
-    end
     return item, at, changed
 end
 
@@ -323,13 +466,18 @@ end
 -- Telling the guild: the leader's computer first, another one of the raid only when nobody did
 ---------------------------------------------------------------------------
 local function rowText(key, item)
-    return table.concat({ key, item.i, item.q, item.b, item.t, item.w or "", item.r or "", item.p and 1 or "", item.h or "", item.ht or "" }, "\t")
+    return table.concat({ key, item.i, item.q, item.b, item.t, item.w or "", item.r or "", item.p and 1 or "", "", "" }, "\t")
+end
+
+-- the row and its way (ask: an officer should say that they have it)
+local function tradeText(key, item, ask)
+    return rowText(key, item) .. "\t" .. packPath(item) .. "\t" .. (ask and 1 or "")
 end
 
 -- rows packed together, cut into messages; count 0: only a few of what I have
-local function sendPacked(group, rows, count, sum)
+local function sendPacked(group, rows, count, sum, kind)
     local data = BNR:packText(table.concat(rows, "\n"))
-    local head = table.concat({ "LTP", group.leader, group.raid, group.week, count, sum }, "\t")
+    local head = table.concat({ kind or "LTP", group.leader, group.raid, group.week, count, sum }, "\t")
     local size = LINE - #head - 9
     local total = data and math.ceil(#data / size) or 0
     for part = 1, total do
@@ -348,6 +496,30 @@ local function sendRow(group, key)
     else
         sendPacked(group, { text }, 0, hash(text)) -- (long names: never cut)
     end
+end
+
+local function sendTrade(group, key)
+    local item = group.items[key]
+    if not item or not item.path then
+        return
+    end
+    local text = tradeText(key, item, item.wait)
+    if #text + #group.leader + 40 <= LINE then
+        BNR:send("LH", group.leader, group.raid, group.week, strsplit("\t", text))
+    else
+        sendPacked(group, { text }, 0, hash(text), "LHP")
+    end
+end
+
+local function tellTrade(group, key)
+    local _, id = groupOf(group)
+    BNR:schedule("LH" .. id .. key, 0.5, function()
+        if fighting() then
+            waiting[#waiting + 1] = { group, key }
+        else
+            sendTrade(group, key)
+        end
+    end)
 end
 
 local function tell(place, key, delay)
@@ -370,9 +542,13 @@ end
 
 -- this very roll is in another leader's list: an hour ago I was in their group
 local function elsewhere(place, key)
+    if key:find("^m%d+:") then
+        return false -- (a boss's corpse has the same key for every team)
+    end
     local _, id = groupOf(place)
-    for otherID, group in pairs(BNR.db.loot) do
-        if otherID ~= id and group.items[key] then
+    for otherID, group in pairs(lists()) do
+        -- (this week's only: officers keep earlier ones, and the game may use a number again)
+        if otherID ~= id and group.week == place.week and group.items[key] then
             return true
         end
     end
@@ -522,7 +698,7 @@ BNR:on("LOOT_OPENED", function()
             seen[at] = (seen[at] or 0) + 1
             -- (a chest after the boss is the boss's; a corpse that isn't a known boss is trash)
             local boss = CORPSES[tonumber(npc) or 0] or (guid:find("^GameObject") and justKilled(place.raid, 180)) or TRASH
-            found(place, "m" .. at .. ":" .. seen[at], { i = item, q = quality, b = boss, t = BNR:now() })
+            found(place, plainKey("m" .. at .. ":" .. seen[at]), { i = item, q = quality, b = boss, t = BNR:now() })
         end
     end
 end)
@@ -669,34 +845,54 @@ end)
 ---------------------------------------------------------------------------
 -- Trades: only an item of the list, only from the one who has it, only when completed
 ---------------------------------------------------------------------------
-local function holderOf(item)
-    return item.h or item.w
+-- not in the guild (nil: the guild's list isn't here yet)
+local function outsider(name)
+    return next(BNR.guild) ~= nil and not BNR:sameName(name, BNR:me()) and not BNR:guildMember(name) or nil
 end
 
 -- `count` of an item go from one player to another
-local function handOver(kind, from, to, t, count)
+local function handOver(kind, from, to, t, count, deal)
     for _ = 1, count do
         local best, bestKey, bestGroup
-        for _, group in pairs(BNR.db.loot) do
+        local lone, loneKey, loneGroup, others = nil, nil, nil, 0
+        for _, group in pairs(lists()) do
             for key, item in pairs(group.items) do
-                if kindOf(item.i) == kind and holderOf(item) and BNR:sameName(holderOf(item), from)
-                    and t - (item.t or 0) <= TRADE_TIME + TRADE_SLACK and t >= (item.t or 0) and t > (item.ht or 0) then
-                    -- two of the same: the one not given away yet, then the older one (the same on both computers)
-                    local better = not best or (not item.h and best.h ~= nil)
-                        or ((item.h == nil) == (best.h == nil) and (item.t < best.t or (item.t == best.t and key < bestKey)))
-                    if better then
-                        best, bestKey, bestGroup = item, key, group
+                if kindOf(item.i) == kind and t >= (item.t or 0) and t > lastTrade(item) then
+                    local holder, age = holderOf(item), t - (item.t or 0)
+                    local free = age <= TRADE_TIME + TRADE_SLACK
+                    if holder and BNR:sameName(holder, from) then
+                        if free or (age <= KEEP and bindsOnEquip(item.i)) then
+                            -- two of the same: the one not given away yet, then the older one (the same on both computers)
+                            local kept = item.w ~= nil and BNR:sameName(holder, item.w)
+                            local bestKept = best and best.w ~= nil and BNR:sameName(holderOf(best), best.w) or false
+                            local better = not best or (kept and not bestKept)
+                                or (kept == bestKept and (item.t < best.t or (item.t == best.t and key < bestKey)))
+                            if better then
+                                best, bestKey, bestGroup = item, key, group
+                            end
+                        end
+                    elseif free and t > lastTrade(item) + SAME_TRADE and not (holder and BNR:sameName(holder, to)) then
+                        others, lone, loneKey, loneGroup = others + 1, item, key, group
                     end
                 end
             end
         end
+        -- A trade before this one that nobody saw: only when there is a single item it can be. Never for an item that
+        -- binds when equipped: anyone may have one from elsewhere.
+        if not best and others == 1 and not bindsOnEquip(lone.i) then
+            best, bestKey, bestGroup = lone, loneKey, loneGroup
+        end
         if not best then
             return
         end
-        best.h = not BNR:sameName(best.w, to) and to or nil -- (back to the winner: as if never given)
-        best.ht = t
+        addHop(best, { from = from, to = to, t = t, gold = deal.gold, n = deal.n, giver = deal.giver,
+            fromOut = outsider(from), toOut = outsider(to) })
+        best.wait, best.waits = nil, nil
+        if not BNR:isOfficer(BNR:me()) then
+            best.wait = t
+        end
         BNR:lootNote("trade", bestKey, best)
-        tell(bestGroup, bestKey, 0.5)
+        tellTrade(bestGroup, bestKey)
         BNR:refreshAll()
     end
 end
@@ -709,24 +905,33 @@ local function kindsIn(list)
     return kinds
 end
 
-local function traded(partner, given, received)
-    local me, t = BNR:me(), BNR:now()
-    for kind, count in pairs(kindsIn(given)) do
-        handOver(kind, me, partner, t, count)
+local function traded(done)
+    local me, partner, t = BNR:me(), done.partner, BNR:now()
+    local paid = done.theirMoney - done.myMoney -- (to me)
+    local function deal(list, gold, giver)
+        return { gold = gold ~= 0 and gold or nil, n = #list > 1 and #list or nil, giver = giver }
+    end
+    for kind, count in pairs(kindsIn(done.given)) do
+        handOver(kind, me, partner, t, count, deal(done.given, paid, true))
     end
     -- what I got: the other one's addon tells it; mine only when it hasn't
     BNR:after(8, function()
-        for kind, count in pairs(kindsIn(received)) do
-            for _, group in pairs(BNR.db.loot) do
+        for kind, count in pairs(kindsIn(done.received)) do
+            for _, group in pairs(lists()) do
                 for _, item in pairs(group.items) do
-                    if kindOf(item.i) == kind and item.ht and math.abs(item.ht - t) <= 30 and BNR:sameName(holderOf(item), me) then
+                    if kindOf(item.i) == kind and item.path and math.abs(lastTrade(item) - t) <= SAME_TRADE and BNR:sameName(holderOf(item), me) then
                         count = count - 1
                     end
                 end
             end
-            handOver(kind, partner, me, t, count)
+            handOver(kind, partner, me, t, count, deal(done.received, -paid))
         end
     end)
+end
+
+local function money(get)
+    local ok, amount = pcall(get or function() end)
+    return ok and tonumber(safe(amount)) or 0
 end
 
 local trade
@@ -741,13 +946,14 @@ local function readTrade()
         table.insert(trade.given, itemOf(GetTradePlayerItemLink(slot)))
         table.insert(trade.received, itemOf(GetTradeTargetItemLink(slot)))
     end
+    trade.myMoney, trade.theirMoney = money(GetPlayerTradeMoney), money(GetTargetTradeMoney)
 end
 
 BNR:on("TRADE_SHOW", function()
-    trade = { given = {}, received = {} }
+    trade = { given = {}, received = {}, myMoney = 0, theirMoney = 0 }
     readTrade()
 end)
-for _, event in ipairs({ "TRADE_PLAYER_ITEM_CHANGED", "TRADE_TARGET_ITEM_CHANGED", "TRADE_ACCEPT_UPDATE" }) do
+for _, event in ipairs({ "TRADE_PLAYER_ITEM_CHANGED", "TRADE_TARGET_ITEM_CHANGED", "TRADE_MONEY_CHANGED", "TRADE_ACCEPT_UPDATE" }) do
     BNR:on(event, readTrade)
 end
 BNR:on("TRADE_CLOSED", function()
@@ -760,7 +966,7 @@ BNR:on("UI_INFO_MESSAGE", function(_, message)
         local done = trade
         trade = nil
         if done.partner and not BNR.testMode and BNR.db then
-            traded(done.partner, done.given, done.received)
+            traded(done)
         end
     end
 end)
@@ -772,27 +978,35 @@ local function number(value)
     return value ~= "" and tonumber(value) or nil
 end
 
+-- the row; and the trade 1.2.2 tells with it (the last one only)
 local function readRow(key, item, quality, boss, t, winner, roll, passed, given, givenAt)
     quality, boss, t = tonumber(quality) or 0, tonumber(boss) or 0, tonumber(t) or 0
     if type(key) ~= "string" or not key:match("^[hmc][%w%-/:]+$") or #key > 60 or not (item or ""):match("^item:%d+[%-%d:]*$")
         or quality < BNR.LOOT_MIN_QUALITY or quality > 5 or boss < 0 or boss > HIDDEN + 9 or t > BNR:now() + 600 then
         return nil
     end
-    givenAt = number(givenAt)
-    if givenAt and (givenAt > BNR:now() + 600 or givenAt - t > TRADE_TIME + TRADE_SLACK + 60) then
-        given, givenAt = nil, nil
+    local row = { i = item, q = quality, b = boss, t = t, w = BNR:normalizeName(winner or ""), r = number(roll), p = passed == "1" or nil }
+    givenAt = number(givenAt or "")
+    local to = BNR:normalizeName(given or "") or row.w -- (none: it went back to the winner)
+    if givenAt and to and givenAt <= BNR:now() + 600 and givenAt - t <= TRADE_TIME + TRADE_SLACK + 60 then
+        return row, { to = to, t = givenAt }
     end
-    return { i = item, q = quality, b = boss, t = t, w = BNR:normalizeName(winner or ""), r = number(roll), p = passed == "1" or nil,
-        h = givenAt and BNR:normalizeName(given or "") or nil, ht = givenAt }
+    return row
 end
 
-local function placeOf(leader, raidKey, week)
+-- earlier: also a week before this one (what the officers keep, and trades of unbound items)
+local function placeOf(leader, raidKey, week, earlier)
     week = tonumber(week) or 0
-    if not BNR.db or BNR.testMode or not BNR.BOSSES[raidKey or ""] or not BNR:nameKey(leader or "")
-        or math.abs(week - BNR:lastWeeklyReset()) > 600 then
+    if not BNR.db or BNR.testMode or not BNR.BOSSES[raidKey or ""] or not BNR:nameKey(leader or "") then
         return nil
     end
-    return { leader = leader, raid = raidKey, week = BNR:lastWeeklyReset() }
+    local last = BNR:lastWeeklyReset()
+    local back = math.floor((last - week) / WEEK + 0.5)
+    local mine = last - back * WEEK
+    if math.abs(week - mine) > 600 or back < 0 or (back > 0 and not earlier) or mine + WEEK < BNR:now() - KEEP then
+        return nil
+    end
+    return { leader = leader, raid = raidKey, week = mine, old = back > 0 }
 end
 
 -- (28 Dec) Is the game's number of a roll the same on every computer? Counted whenever someone tells a roll I saw
@@ -813,15 +1027,17 @@ local function compareNumbers(sender, item, at, key)
 end
 
 local function told(sender, place, key, ...)
-    local row = readRow(key, ...)
+    key = plainKey(key)
+    local row, hop = readRow(key, ...)
     if not row or elsewhere(place, key) then
         return
     end
-    local theirW, theirHt = row.w, row.ht or 0
+    local theirW = row.w
     local item, at, changed = putRow(place, key, row, BNR:nameKey(sender))
     if not item then
         return
     end
+    changed = hop and addHop(item, hop) or changed
     if claims[item] and claims[item].me then
         compareNumbers(sender, item, at, key)
     end
@@ -829,7 +1045,7 @@ local function told(sender, place, key, ...)
         BNR:lootNote("from " .. sender, at, item)
         BNR:refreshAll()
     end
-    if (theirW ~= nil or item.w == nil) and theirHt >= (item.ht or 0) then
+    if theirW ~= nil or item.w == nil then
         local _, id = groupOf(place)
         BNR:cancelPending("LT" .. id .. at) -- they said all I know
         BNR:cancelPending("LT" .. id .. key)
@@ -842,16 +1058,101 @@ BNR.comm.LT = function(sender, leader, raidKey, week, key, item, quality, boss, 
         return
     end
     local group = groupOf(place)
-    local known = group and group.items[key or ""]
-    if known and (number(givenAt or "") or 0) > (known.ht or 0) then
+    local known = group and group.items[keyIn(group, key or "")]
+    local at = number(givenAt or "")
+    if known and at then
         -- a new trade: only one of its two players can tell it
-        local ok = BNR:sameName(sender, given ~= "" and given or winner)
-        ok = ok or (holderOf(known) ~= nil and BNR:sameName(sender, holderOf(known)))
-        if not ok then
+        local to = BNR:normalizeName(given ~= "" and given or winner or "")
+        if to and not hasHop(known, { to = to, t = at }) and not BNR:sameName(sender, to)
+            and not (holderOf(known) ~= nil and BNR:sameName(sender, holderOf(known))) then
             given, givenAt = nil, nil
         end
     end
     told(sender, place, key, item, quality, boss, t, winner, roll, passed, given, givenAt)
+end
+
+-- A row with its way. single: one trade just made, told by one of its two players; else a whole list
+local function toldTrade(sender, place, single, key, item, quality, boss, t, winner, roll, passed, _, _, path, ask)
+    local theirKey = key
+    key = plainKey(key)
+    local row = readRow(key, item, quality, boss, t, winner, roll, passed)
+    if not row or elsewhere(place, key) then
+        return
+    end
+    local hops = readPath(path, row)
+    local last = hops[#hops]
+    if single and not (last and (BNR:sameName(sender, last.to) or (last.from and BNR:sameName(sender, last.from)))) then
+        return
+    end
+    local officer = BNR:isOfficer(BNR:me())
+    local group, id = groupOf(place)
+    if place.old and not (officer and (single or BNR:isOfficer(sender))) then
+        -- an earlier week: for the others only what they hold now, or had
+        if not single or not (BNR:sameName(last.to, BNR:me()) or (group and group.items[keyIn(group, key)])) then
+            return
+        end
+    end
+    local mine, at, changed = putRow(place, key, row, BNR:nameKey(sender))
+    if not mine then
+        return
+    end
+    for _, hop in ipairs(hops) do
+        changed = addHop(mine, hop) or changed
+    end
+    if changed then
+        BNR:lootNote("trade from " .. sender, at, mine)
+        BNR:refreshAll()
+    end
+    if ask == "1" and officer and last then
+        BNR:schedule("LHK" .. id .. theirKey, 0.5 + BNR.crowdWait(), function()
+            if not fighting() then -- (else it is told again)
+                BNR:send("LHK", place.leader, place.raid, place.week, theirKey, last.t)
+            end
+        end)
+    end
+end
+
+BNR.comm.LH = function(sender, leader, raidKey, week, key, ...)
+    local place = placeOf(leader, raidKey, week, true)
+    if place and key then
+        toldTrade(sender, place, true, key, ...)
+    end
+end
+
+BNR.comm.LHK = function(sender, leader, raidKey, week, key, t)
+    local place = placeOf(leader, raidKey, week, true)
+    if not place or not key or not BNR:isOfficer(sender) then
+        return
+    end
+    local group, id = groupOf(place)
+    BNR:cancelPending("LHK" .. id .. key)
+    local item = group and group.items[keyIn(group, key)]
+    if item and item.wait and math.abs(lastTrade(item) - (tonumber(t) or 0)) <= SAME_TRADE then
+        item.wait, item.waits = nil, nil
+    end
+end
+
+-- my trades no officer has confirmed (none was online, or only with an older version): told again while one is online
+local function tellWaiting()
+    if fighting() or BNR:isOfficer(BNR:me()) then
+        return
+    end
+    local online = false
+    for _, member in pairs(BNR.guild) do
+        online = online or (member.online and BNR:isOfficer(member.name))
+    end
+    if not online then
+        return
+    end
+    for _, group in pairs(lists()) do
+        for key, item in pairs(group.items) do
+            local waits = item.waits or 0
+            if item.wait and BNR:now() - item.wait >= WAIT_AGAIN * 2 ^ math.min(waits, 5) then
+                item.wait, item.waits = BNR:now(), waits + 1
+                tellTrade(group, key)
+            end
+        end
+    end
 end
 
 -- how much a list has: the same number for the same items, whatever their keys
@@ -859,20 +1160,62 @@ local function digest(group)
     local count, sum = 0, 0
     for _, item in pairs(group and group.items or {}) do
         count = count + 1
-        sum = (sum + hash((kindOf(item.i) .. "/" .. (item.w or "") .. "/" .. (item.h or "")):lower())) % 2147483647
+        sum = (sum + hash((kindOf(item.i) .. "/" .. (item.w or "") .. "/"):lower())) % 2147483647
     end
     return count, sum
 end
 
-BNR.comm.LTQ = function(_, leader, raidKey, week, count, sum)
+-- ... and how many trades
+local function pathDigest(group)
+    local count, sum = 0, 0
+    for _, item in pairs(group and group.items or {}) do
+        for index, hop in ipairs(item.path or {}) do
+            count = count + 1
+            sum = (sum + hash((kindOf(item.i) .. "/" .. index .. "/" .. hop.to):lower())) % 2147483647
+        end
+    end
+    return count, sum
+end
+
+-- mine has more than theirs, or as much but not the same
+local function more(mine, mySum, count, sum)
+    count = tonumber(count) or 0
+    return mine > 0 and (mine > count or (mine == count and mySum ~= tonumber(sum)))
+end
+
+-- rows with their way: only the traded ones, or all
+local function answerTrades(group, id, all)
+    BNR:schedule("LHA" .. id, 0.6 + BNR.crowdWait(), function()
+        if fighting() then
+            return
+        end
+        local rows = {}
+        for key, item in pairs(group.items) do
+            if all or item.path then
+                rows[#rows + 1] = tradeText(key, item)
+            end
+        end
+        local hops, hopSum = pathDigest(group)
+        if #rows > 0 then
+            sendPacked(group, rows, hops + (all and size(group.items) or 0), hopSum, "LHP")
+        end
+    end)
+end
+
+BNR.comm.LTQ = function(_, leader, raidKey, week, count, sum, hops, hopSum)
     local place = placeOf(leader, raidKey, week)
     if not place or fighting() or not BNR:canPack() then
         return
     end
     local group, id = groupOf(place)
+    if tonumber(hops) then -- (1.2.2 doesn't ask for it)
+        local mine, mySum = pathDigest(group)
+        if more(mine, mySum, hops, hopSum) then
+            answerTrades(group, id)
+        end
+    end
     local mine, mySum = digest(group)
-    count = tonumber(count) or 0
-    if mine == 0 or mine < count or (mine == count and mySum == tonumber(sum)) then
+    if not more(mine, mySum, count, sum) then
         return
     end
     BNR:schedule("LTA" .. id, 0.3 + BNR.crowdWait(), function()
@@ -887,17 +1230,22 @@ BNR.comm.LTQ = function(_, leader, raidKey, week, count, sum)
     end)
 end
 
-BNR.comm.LTP = function(sender, leader, raidKey, week, count, sum, part, total, ...)
-    local place = placeOf(leader, raidKey, week)
-    part, total = tonumber(part) or 0, tonumber(total) or 0
-    if not place or part < 1 or part > total or total > 80 then
+-- an earlier week: between officers only
+BNR.comm.LHQ = function(sender, leader, raidKey, week, count, sum, hops, hopSum)
+    local place = placeOf(leader, raidKey, week, true)
+    if not place or fighting() or not BNR:canPack() or not BNR:isOfficer(BNR:me()) or not BNR:isOfficer(sender) then
         return
     end
     local group, id = groupOf(place)
-    if (tonumber(count) or 0) >= digest(group) then
-        BNR:cancelPending("LTA" .. id) -- someone with as much answers
+    local mine, mySum = digest(group)
+    local myHops, myHopSum = pathDigest(group)
+    if more(mine, mySum, count, sum) or more(myHops, myHopSum, hops, hopSum) then
+        answerTrades(group, id, true)
     end
-    local from = BNR:nameKey(sender) .. id
+end
+
+-- the parts of a packed answer: its text once all are here
+local function collect(from, sum, part, total, ...)
     local open = parts[from]
     if not open or open.sum ~= sum or open.total ~= total then
         open = { sum = sum, total = total, have = 0 }
@@ -908,12 +1256,39 @@ BNR.comm.LTP = function(sender, leader, raidKey, week, count, sum, part, total, 
         open.have = open.have + 1
     end
     if open.have < total then
-        return
+        return nil
     end
     parts[from] = nil
-    local text = BNR:unpackText(table.concat(open, "", 1, total))
-    for line in (text or ""):gmatch("[^\n]+") do
+    return BNR:unpackText(table.concat(open, "", 1, total))
+end
+
+BNR.comm.LTP = function(sender, leader, raidKey, week, count, sum, part, total, ...)
+    local place = placeOf(leader, raidKey, week)
+    part, total = tonumber(part) or 0, tonumber(total) or 0
+    if not place or part < 1 or part > total or total > 80 then
+        return
+    end
+    local group, id = groupOf(place)
+    if (tonumber(count) or 0) >= digest(group) then
+        BNR:cancelPending("LTA" .. id) -- someone with as much answers
+    end
+    for line in (collect(BNR:nameKey(sender) .. id, sum, part, total, ...) or ""):gmatch("[^\n]+") do
         told(sender, place, strsplit("\t", line))
+    end
+end
+
+BNR.comm.LHP = function(sender, leader, raidKey, week, count, sum, part, total, ...)
+    local place = placeOf(leader, raidKey, week, true)
+    part, total, count = tonumber(part) or 0, tonumber(total) or 0, tonumber(count) or 0
+    if not place or part < 1 or part > total or total > 80 then
+        return
+    end
+    local group, id = groupOf(place)
+    if count > 0 and count >= pathDigest(group) + (place.old and digest(group) or 0) then
+        BNR:cancelPending("LHA" .. id)
+    end
+    for line in (collect(BNR:nameKey(sender) .. id .. "/LH", sum, part, total, ...) or ""):gmatch("[^\n]+") do
+        toldTrade(sender, place, count == 0, strsplit("\t", line))
     end
 end
 
@@ -975,28 +1350,127 @@ function BNR:lootOf(event)
     return bosses, total
 end
 
--- the tab is open: does someone have more than I do? (once in half an hour for a leader's raid)
+-- does someone have more than I do? (once in half an hour for a leader's raid)
+local function ask(place, kind)
+    local group, id = groupOf(place)
+    if id and (not asked[id] or BNR:now() - asked[id] >= ASK_AGAIN) then
+        asked[id] = BNR:now()
+        local count, sum = digest(group)
+        BNR:send(kind, place.leader, place.raid, place.week, count, sum, pathDigest(group))
+    end
+end
+
+-- the tab is open
 function BNR:askLoot(event)
     if self.testMode or not IsInGuild() or fighting() or not self:canPack() then
         return
     end
     for _, from in ipairs(groupsFor(event)) do
-        local group, id = groupOf(from.place)
-        if id and from.place.week == self:lastWeeklyReset() and (not asked[id] or self:now() - asked[id] >= ASK_AGAIN) then
-            asked[id] = self:now()
-            self:send("LTQ", from.place.leader, from.place.raid, from.place.week, digest(group))
+        if from.place.week == self:lastWeeklyReset() then
+            ask(from.place, "LTQ")
         end
     end
 end
 
 ---------------------------------------------------------------------------
--- When to read, and cleaning up: a week's loot goes with its raid cards
+-- For the guild master and the officers
+---------------------------------------------------------------------------
+-- may I see who got an item and where it went (a rank not known yet: no)
+function BNR:seesReceivers()
+    return self:amOfficer()
+end
+
+-- the way of an item, ready to show: { { name (nil: not known), gap, out, t, roll }, ... }, { { who, gold, n }, ... }
+function BNR:lootChain(item)
+    local nodes, deals = { { name = item.w, roll = item.r, first = true } }, {}
+    local holder = item.w
+    for _, hop in ipairs(item.path or {}) do
+        if hop.from and not (holder and self:sameName(holder, hop.from)) then
+            if holder then
+                nodes[#nodes + 1] = { gap = true }
+            end
+            nodes[#nodes + 1] = { name = hop.from }
+        elseif not hop.from and holder and self:sameName(holder, hop.to) then
+            nodes[#nodes + 1] = { gap = true } -- (1.2.2: it came back, from whom wasn't kept)
+        end
+        nodes[#nodes].out = nodes[#nodes].out or hop.fromOut
+        nodes[#nodes + 1] = { name = hop.to, t = hop.t, out = hop.toOut }
+        if hop.gold then
+            deals[#deals + 1] = { who = hop.gold > 0 and hop.to or hop.from or holder, gold = math.abs(hop.gold), n = hop.n }
+        end
+        holder = hop.to
+    end
+    return nodes, deals
+end
+
+-- the list a raid of the history belongs to: its leader's, of that week
+local function logPlace(entry)
+    local last, time = BNR:lastWeeklyReset(), entry.time or 0
+    local week = time >= last and last or last - math.ceil((last - time) / WEEK) * WEEK
+    return entry.leader and { leader = entry.leader, raid = BNR:raidInfo(entry.raid).key, week = week } or nil
+end
+
+-- { { key, item }, ... }, the newest first
+function BNR:lootLog(entry)
+    local rows = {}
+    if not entry or not self:seesReceivers() then
+        return rows
+    end
+    local items
+    if self.testMode then
+        items = self.testLoot and self.testLoot[entry.id]
+    else
+        local place = logPlace(entry)
+        local group = place and groupOf(place)
+        items = group and group.items
+    end
+    for key, item in pairs(items or {}) do
+        rows[#rows + 1] = { key = key, item = item }
+    end
+    table.sort(rows, function(a, b)
+        if a.item.t ~= b.item.t then
+            return a.item.t > b.item.t
+        end
+        return a.key < b.key
+    end)
+    return rows
+end
+
+function BNR:askLootLog(entry)
+    local place = entry and logPlace(entry)
+    if self.testMode or not place or not IsInGuild() or fighting() or not self:canPack() or not self:isOfficer(self:me())
+        or place.week + WEEK < self:now() - KEEP then
+        return
+    end
+    ask(place, place.week == self:lastWeeklyReset() and "LTQ" or "LHQ")
+end
+
+-- an officer logged in: this week's raids that began without them (once a session)
+local function catchUp()
+    if BNR.lootCaughtUp or fighting() or not BNR:canPack() or not BNR:isOfficer(BNR:me()) then
+        return
+    end
+    BNR.lootCaughtUp = true
+    local last, now = BNR:lastWeeklyReset(), BNR:now()
+    for _, event in pairs(BNR.db.events) do
+        if type(event) == "table" and event.status ~= "deleted" and (event.time or 0) >= last and event.time <= now then
+            BNR:askLoot(event)
+        end
+    end
+end
+
+---------------------------------------------------------------------------
+-- When to read, and cleaning up
 ---------------------------------------------------------------------------
 local function flush()
     local list = waiting
     waiting = {}
     for _, row in ipairs(list) do
-        tell(row[1], row[2], row[3])
+        if row[3] then
+            tell(row[1], row[2], row[3])
+        else
+            tellTrade(row[1], row[2])
+        end
     end
     readHistory()
 end
@@ -1016,22 +1490,89 @@ BNR:on("PLAYER_ENTERING_WORLD", function()
     end)
 end)
 
+-- (29 Dec) officers: 30 days; the others: also what they hold and can still trade, and what no officer has yet
 function BNR:pruneLoot()
-    local last, now = self:lastWeeklyReset(), self:now()
-    for id, group in pairs(self.db.loot) do
-        if type(group) ~= "table" or type(group.items) ~= "table" or (group.week or 0) < last - WEEK
-            or ((group.week or 0) < last - 600 and now > last + 6 * 3600) then
-            self.db.loot[id] = nil
+    local last, now, me = self:lastWeeklyReset(), self:now(), self:me()
+    local known = GetGuildInfo and select(3, GetGuildInfo("player")) ~= nil
+    local others = known and not self:isOfficer(me) -- (a rank not known yet: nothing goes)
+    local loot = lists()
+    for id, group in pairs(loot) do
+        if type(group) ~= "table" or type(group.items) ~= "table" then
+            loot[id] = nil
+        else
+            local week = group.week or 0
+            local over = week < last - WEEK or (week < last - 600 and now > last + 6 * 3600)
+            for key, item in pairs(group.items) do
+                local holder = holderOf(item)
+                if holder and self:sameName(holder, me) then
+                    item.own = holder
+                elseif item.own and not (holder and self:sameName(holder, item.own)) then
+                    item.own = nil -- (own of another character of mine stays)
+                end
+                local mine = item.own and (self.getItemInfo(item.i) == nil or bindsOnEquip(item.i))
+                if (item.t or 0) < now - KEEP or (over and others and not item.wait and not mine) then
+                    group.items[key] = nil
+                end
+            end
+            if over and next(group.items) == nil then
+                loot[id] = nil
+            end
         end
     end
 end
 
+-- Lists saved by an older version: "given to" becomes the first step of the item's way (1.2.2), and the rows of one
+-- boss's corpse become one again (before 29 Dec)
+function BNR:tidyLoot(loot)
+    for _, group in pairs(loot) do
+        local old = {}
+        for key, item in pairs(type(group) == "table" and type(group.items) == "table" and group.items or {}) do
+            if item.ht then
+                local to = item.h or item.w
+                if to then
+                    addHop(item, { to = to, t = item.ht })
+                end
+                item.h, item.ht = nil, nil
+            end
+            if plainKey(key) ~= key then
+                old[#old + 1] = { key = key, item = item }
+            end
+        end
+        table.sort(old, function(a, b)
+            if a.item.t ~= b.item.t then
+                return a.item.t < b.item.t
+            end
+            return a.key < b.key
+        end)
+        for _, row in ipairs(old) do
+            local key = plainKey(row.key)
+            local kept = group.items[key]
+            group.items[row.key] = nil
+            if not kept then
+                group.items[key] = row.item
+            else
+                kept.w = kept.w or row.item.w
+                for _, hop in ipairs(row.item.path or {}) do
+                    addHop(kept, hop)
+                end
+            end
+        end
+    end
+end
+
+local saw
 BNR:whenLoaded(function()
-    BNR:pruneLoot()
     C_Timer.NewTicker(60, function()
         if not BNR.testMode then
             BNR:pruneLoot()
             readHistory()
+            tellWaiting()
+            catchUp()
+            local sees = BNR:seesReceivers()
+            if saw ~= nil and saw ~= sees then
+                BNR:refreshAll() -- (my rank changed)
+            end
+            saw = sees
         end
     end)
 end)

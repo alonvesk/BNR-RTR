@@ -254,6 +254,19 @@ function UI:buildHistoryDetailPage()
         BNR:hideTip()
     end)
 
+    -- (user, 29 Dec) what dropped and where it went: officers only, 30 days
+    page.lootLog = Style:button(page, "Loot log", 96, function()
+        if UI.historyEntry then
+            UI:showLootLog(UI.historyEntry.id)
+        end
+    end)
+    page.lootLog:SetPoint("TOPRIGHT", -2, -58)
+    page:HookScript("OnHide", function()
+        if UI.lootLog then
+            UI.lootLog:Close()
+        end
+    end)
+
     local header = CreateFrame("Frame", nil, page)
     header:SetPoint("TOPLEFT", 0, -84)
     header:SetSize(524, 16)
@@ -316,6 +329,7 @@ function UI:showHistoryDetail(id)
     page.bosses.text:SetText(bosses)
     page.bosses:SetWidth(math.max(20, page.bosses.text:GetStringWidth() or 0))
     page.bosses:SetShown(bosses ~= "")
+    page.lootLog:SetShown(not entry.cancelledBy and BNR:seesReceivers() and (entry.time or 0) >= BNR:now() - BNR.LOOT_KEEP)
 
     local list = {}
     for key, member in pairs(entry.cancelledBy and {} or entry.members) do -- (a cancelled raid: no list, 1.1.11)

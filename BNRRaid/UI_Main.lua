@@ -1284,6 +1284,9 @@ function UI:buildMain()
         if UI.loot then
             UI.loot:Close() -- (it belongs to the raid page)
         end
+        if UI.lootLog then
+            UI.lootLog:Close()
+        end
     end)
     frame:SetScript("OnShow", function()
         BNR:requestGuildRoster()

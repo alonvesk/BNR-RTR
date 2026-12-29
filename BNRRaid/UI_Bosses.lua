@@ -175,6 +175,9 @@ local function meaning(data, team, teamKnown, mine)
     elseif not data.mineKnown then
         return { "Your own lockout isn't known yet.", nil, GREY }
     elseif not teamKnown then
+        if data.past then
+            return { "Not known whether this boss was down when the raid ended.", nil, GREY }
+        end
         return { "The leader's lockout isn't known yet.", "So this boss can't be compared with yours.", GREY }
     elseif team and mine then
         return { "The team and you both killed this boss.", "Your lockouts match here: nothing to worry about.", GREEN }
@@ -195,6 +198,9 @@ local function summary(event, data, waiting)
     end
     if data.total == 0 then
         return { { T("No boss list for this raid."), GREY } }
+    end
+    if data.past then
+        return { { waiting and T("Asking the guild for the result...") or T("The result of this day isn't known."), GREY } }
     end
     if not data.teamKnown and data.down == 0 then
         return { waiting and { T("Asking the guild for the leader's lockout..."), GREY }
@@ -272,9 +278,11 @@ local function paint(pane, event)
     -- where the team's progress comes from
     local source
     local unknown = not data.teamKnown and data.down == 0
-    pane.count:SetText((unknown and "?" or tostring(data.down)) .. "/" .. data.total)
+    pane.count:SetText((unknown and "?" or tostring(data.down) .. (data.past and "+" or "")) .. "/" .. data.total)
     color(pane.count, not data.teamKnown and GREY or (data.total > 0 and data.down == data.total) and GREEN or YELLOW)
-    if data.nextWeek or unknown then
+    if data.past then
+        source = T("The team raided on after it: the leader's lockout of now doesn't fit this day.")
+    elseif data.nextWeek or unknown then
         source = T("The team's progress is its leader's lockout (%s)."):format(data.leader or "?")
     else
         source = T("Bosses the team killed, by the lockout of %s (%s)"):format(data.leader or "?",

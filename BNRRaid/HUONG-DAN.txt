@@ -22,9 +22,9 @@ THÀNH VIÊN
      (vào raid sẽ mất boss đó); ! đỏ trong vòng tròn = bạn đã giết mà team chưa (có thể không vào được raid); không dấu = cả hai chưa
      giết. Rê chuột vào dòng Bạn để đọc ý nghĩa. Câu trên cùng tóm tắt lại. Chỉ nhắc, vẫn đăng ký được. Dấu ? = chưa biết.
      Khung mờ là boss ẩn (vd Umbrinoth): game không ghi vào lockout nên không biết ai đã giết.
-   - Đồ rơi: boss có rơi đồ thì có nút "Đồ rơi (3)". Bấm vào mở cửa sổ nhỏ bên cạnh: món đồ, người nhận đầu tiên và,
-     nếu đã trade, mũi tên với tên người đang giữ (màu xanh lá). Đồ xanh dương được gấp lại. Đồ của quái nằm ở "Quái thường".
-     Addon tự ghi, không ai phải nhập; đồ giữ tới reset tuần. Trade chỉ tính trong 4 tiếng sau khi rơi.
+   - Đồ rơi: boss có rơi đồ thì có nút "Đồ rơi (3)". Bấm vào mở cửa sổ nhỏ bên cạnh: các món đã rơi (chỉ GM và Officer
+     thấy ai nhận đồ). Đồ xanh dương được gấp lại. Đồ của quái nằm ở "Quái thường".
+     Addon tự ghi, không ai phải nhập; đồ giữ tới reset tuần.
    Raid đã xong chỉ còn xem: không ai đăng ký, sửa hay xếp team được nữa (ổ khóa cạnh tên raid).
 2. Chọn spec ở tab Mainspec: mỗi icon tròn là một spec của class bạn, ô nhỏ ở góc là vai trò
    (vd Druid: DPS (Balance), DPS (Feral Combat), Tank (Feral Combat), Heal (Restoration)). Spec theo talent đang dùng

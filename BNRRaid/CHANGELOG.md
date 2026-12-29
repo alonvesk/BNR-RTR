@@ -1,5 +1,12 @@
 # Blades and Roses Ready to Raid (BNR RTR) - Changelog
 
+## 1.2.3
+- Fixed: "Boss list" of an ended raid whose result nobody noted showed the leader's lockout of now, also after the team had
+  raided on (day 1 with the bosses of day 3). It now says that the result isn't known.
+- Fixed: master loot showed the same items again and again ("Receiver not known"), once for every player who looked into the
+  boss's corpse. Each item now has one row; lists that are already wrong are put right after updating.
+- Loot: only the GM and officers see who got an item.
+
 ## 1.2.2
 - **Loot in the "Boss list" tab**: a boss that dropped something gets a button "Loot (3)". It opens a small window next to
   the raid page with each item, who got it (and the roll), and, if it was traded, who has it now. Purple and orange

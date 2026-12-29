@@ -125,11 +125,11 @@ end
 -- (25 Dec) A boss killed while the leader stood next to me: it is in their lockout too, whether their addon could
 -- tell the guild yet or not (the game refuses messages during fights). What they send later (SEEN_FIRST) goes first.
 ---------------------------------------------------------------------------
-local function seenWith(leader, raidKey, since)
+local function seenWith(leader, raidKey, since, upTo)
     local raids = not BNR.testMode and BNR.db.teamKills[BNR:nameKey(leader or "") or ""]
     local list, last, newest = {}, BNR:lastWeeklyReset(), 0
     for index, t in pairs(raids and raids[raidKey] or {}) do
-        if t >= last and t + SEEN_FIRST > (since or 0) then
+        if t >= last and t + SEEN_FIRST > (since or 0) and t <= (upTo or t) then
             list[index] = true
             newest = math.max(newest, t)
         end
@@ -164,6 +164,20 @@ BNR:on("ENCOUNTER_END", function(id, name, _, _, success)
     BNR:refreshAll()
 end)
 
+-- (user, 28 Dec: Hyjal of 23 Dec, before results were kept, showed the 12/13 of the days after it) Has the team raided
+-- on since this raid ended? Then the leader's lockout of now says nothing about it.
+local function raidedOn(event, leader)
+    local key, now = BNR:raidInfo(event.raid).key, BNR:now()
+    for _, other in pairs(BNR:store()) do
+        if type(other) == "table" and other.id ~= event.id and other.status ~= "deleted" and (other.rev or 0) > 0
+            and BNR:raidInfo(other.raid).key == key and (other.time or 0) > (event.time or 0) and other.time <= now
+            and (other.continues == event.id or BNR:isLeaderOf(other, leader)) then
+            return true
+        end
+    end
+    return false
+end
+
 local function myTeam(event)
     local place = event.assign and event.assign[BNR:nameKey(BNR:me() or "") or ""]
     return place and BNR:isTeam(event, place.team) and place.team or 1
@@ -178,6 +192,7 @@ end
 -- The team's progress for a raid
 --   total, names[i], team[i], mine[i] (true = killed), mineKnown, at (when the leader's data was sent)
 --   teamKnown, teamPart (one of the leaders isn't known: a boss that isn't down for the others is "unknown")
+--   past (ended, no result, and the team raided on since: only what I saw myself is known)
 --   leader, iLead, ended (the result when it ended), nextWeek (after the weekly reset: every boss is back)
 --   lastWeek (before the last reset: my lockout has nothing to do with it any more)
 --   more = bosses I killed and the team didn't, less = the other way round, down = the team's count
@@ -216,6 +231,8 @@ function BNR:bossProgress(event)
             take(result, out.team)
         elseif not out.lastWeek then
             out.ended = self.testMode and self:isEnded(event)
+            local over = not self.testMode and self:isEnded(event) and self:endMoment(event) or nil
+            out.past = over ~= nil and raidedOn(event, out.leader or "") or nil
             for _, source in ipairs(sourcesFor(event, team)) do
                 local before = source.day and resultOf(source.day)
                 local raid, leaderKnown = self:lockoutOf(source.name or "", event.raid)
@@ -223,14 +240,15 @@ function BNR:bossProgress(event)
                 if before then
                     take(before, out.team)
                     out.at = math.max(out.at or 0, before.t or 0)
-                elseif leaderKnown and whole(entry) then
+                elseif leaderKnown and whole(entry) and not out.past then
                     take(raid, out.team)
                     out.at = math.max(out.at or 0, entry.t or 0)
                 else
                     out.teamPart = true
                 end
                 if not before then
-                    local seen, t = seenWith(source.name, raidKey, leaderKnown and whole(entry) and entry.t or 0)
+                    local seen, t = seenWith(source.name, raidKey,
+                        not out.past and leaderKnown and whole(entry) and entry.t or 0, out.past and over or nil)
                     take({ killed = seen }, out.team)
                     if t > 0 then
                         out.at = math.max(out.at or 0, t)
@@ -462,7 +480,7 @@ local function resultFromTeam(self, event, me)
         end
         killed[index] = true
     end
-    for index in pairs(seenWith(leader, event.raid, entry.t)) do
+    for index in pairs(seenWith(leader, self:raidInfo(event.raid).key, entry.t, over)) do
         killed[index] = true
     end
     for index in pairs(mine and mine.killed or {}) do
