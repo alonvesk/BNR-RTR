@@ -127,10 +127,13 @@ OFFICER / LEADER
   Chuột phải vào tên: vào team / dự bị / về Đã xác nhận / mời vào nhóm / nhắn tin / xem đồ.
 
 LỊCH SỬ
-- Addon của leader (mỗi team một leader) ghi lại ai có mặt trong nhóm raid (mỗi phút một lần, ngoài combat; ở
-  trong nhóm từ 5 phút trở lên = có mặt). Raid vào "Lịch sử" khi kết thúc (Kết thúc raid, Đánh tiếp, hoặc 6 tiếng
+- Addon của leader (mỗi team một leader) ghi lại ai có mặt trong nhóm raid (mỗi phút một lần, chỉ khi nhóm đang ở
+  đúng raid đó; ở trong nhóm từ 5 phút trở lên = có mặt). Raid vào "Lịch sử" khi kết thúc (Kết thúc raid, Đánh tiếp, hoặc 6 tiếng
   sau giờ bắt đầu): ai có mặt, ai vắng, ai vào thay, người tạo. Raid đã đánh khung xanh; raid bị hủy khung đỏ, chỉ
   ghi "Đã bị hủy bởi X". Raid đã ghi là đã đánh thì không bị đổi thành đã hủy.
+- "Không theo dõi": leader không online, hoặc team chưa từng vào raid đó. Không ai bị ghi vắng, không tính vào tỉ lệ có mặt.
+- Raid đánh qua giờ reset tuần: tự kết thúc 10 phút sau khi team đã ra; team còn trong raid thì đợi. Boss đã giết trước reset vẫn được
+  giữ. Cần leader dùng bản 1.2.4 trở lên.
 - "Boss 12/13": số boss team đã giết khi raid kết thúc. Mở raid đó ra, rê chuột vào để xem tên. Raid trước bản 1.2.1 không có.
 - "Có mặt, vào 21:08": vào sau khi nhóm đã gần đủ người hơn 10 phút. "Có mặt, rời 21:05": rời trước khi raid tan hơn 10
   phút. Nhờ vậy biết ai vào thay ai. Cần leader dùng bản 1.2.2 trở lên; giờ có thể lệch vài phút.

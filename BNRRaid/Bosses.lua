@@ -43,6 +43,8 @@ local ASK_WAIT = 10    -- ... and until "nobody knows" is said
 local SNAP_LATE = 1800 -- the leader's addon writes down the result up to this long after the end
 local SEEN_FIRST = 600 -- what a leader sends soon after a kill may have been read before it: what I saw goes first
 
+local WEEK = 7 * 86400
+
 local asked = {}       -- [leaderKey .. eventID] = when
 local loadedAt = 0
 
@@ -398,6 +400,9 @@ BNR.comm.BE = function(sender, id, t, bosses)
         return
     end
     BNR:cancelPending("BE" .. id)
+    if BNR:emptyOverReset(event.time, t, not (bosses or ""):find("%d")) then
+        return -- (1.2.3 and older)
+    end
     local old = BNR.db.bossEnds[id]
     if old and not (BNR:isLeaderOf(event, sender) and t > (old.t or 0)) then
         return -- (only its leader changes what is known)
@@ -491,14 +496,59 @@ local function resultFromTeam(self, event, me)
     return { t = math.min(entry.t, over), killed = killed }
 end
 
+-- (user, 30 Dec) "No boss killed", written after a weekly reset about a raid from before it: up to 1.2.3 the leader's
+-- addon read its lockout when the reset had already emptied it. That is "not known".
+function BNR:emptyOverReset(start, written, empty)
+    start, written = tonumber(start) or 0, tonumber(written) or 0
+    if not empty or start <= 0 then
+        return false
+    end
+    local last = self:lastWeeklyReset()
+    return math.floor((start - last) / WEEK) < math.floor((written - last) / WEEK)
+end
+
+-- A raid that went on into the weekly reset: its leader's addon takes the bosses from what it had read before the reset,
+-- and those killed since. Never sure: no result (not "0").
+function BNR:endOverReset(event)
+    local me, last, start = self:me(), self:lastWeeklyReset(), event.time or 0
+    local over = self:endMoment(event)
+    if self.testMode or self.db.bossEnds[event.id] or event.status == "deleted" or start >= last or not over
+        or over < last - SNAP_LATE or self:teamCount(event) ~= 1 or not self:isEnded(event)
+        or not self:sameName(self:leaderOf(event), me) then
+        return
+    end
+    local before = self:myWeekOf(me, last - WEEK)
+    if not before or (before.t or 0) < start then
+        return -- (not read while this raid ran: I wasn't there, or played on another computer)
+    end
+    local raidKey, now = self:raidInfo(event.raid).key, self:now()
+    local killed = {}
+    for index in pairs(before.raids[raidKey] or {}) do
+        killed[index] = true
+    end
+    local since = over > last and now - over <= SNAP_LATE and self:myWeekOf(me, last)
+    for index in pairs(since and since.raids[raidKey] or {}) do
+        killed[index] = true
+    end
+    if next(killed) then
+        self.db.bossEnds[event.id] = { t = now, killed = killed }
+        if not self:isExpired(event) then
+            sendEnd(event.id)
+        end
+    end
+end
+
 -- once a minute: the leader's addon (and tells the guild), else the team's
 function BNR:writeBossEnds()
     if not self.db or not free() then
         return
     end
     local me, now = self:me(), self:now()
+    local last = self:lastWeeklyReset()
     for id, event in pairs(self:store()) do
-        if type(event) == "table" and not self.db.bossEnds[id] and event.status ~= "deleted" and self:teamCount(event) == 1
+        if type(event) == "table" and (event.rev or 0) > 0 and (event.time or 0) > 0 and event.time < last then
+            self:endOverReset(event) -- (my lockout of now has nothing to do with it)
+        elseif type(event) == "table" and not self.db.bossEnds[id] and event.status ~= "deleted" and self:teamCount(event) == 1
             and self:raidState(event) == "ended" and not self:isExpired(event) then
             local leads = self:sameName(self:leaderOf(event), me)
             if not leads then

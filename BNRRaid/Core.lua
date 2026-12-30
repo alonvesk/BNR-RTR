@@ -2,7 +2,7 @@
 local ADDON_NAME, BNR = ...
 _G.BNRRaidPlanner = BNR
 
-BNR.version = "1.2.3"
+BNR.version = "1.2.4"
 BNR.prefix = "BNRRaid"
 BNR.MEDIA = "Interface\\AddOns\\" .. ADDON_NAME .. "\\Media\\"
 BNR.EMBLEM = BNR.MEDIA .. "Emblem"
@@ -40,6 +40,7 @@ BNR.GUILD_DEFAULTS = {
     syncStale = {},  -- the last answer that brought nothing new: from whom, a few lines of it (Sync.lua)
     myTrouble = {},  -- my own last trouble catching up (SyncReport.lua), kept 7 days
     teamKills = {},  -- [leaderKey][raid][boss] = when I saw it killed with that leader (Bosses.lua), until the weekly reset
+    myWeeks = {},    -- [nameKey] = { now, before }: my own characters' kills of this lockout week and the last (Lockouts.lua)
     bossEnds = {},   -- [eventID] = the bosses down when that raid ended (Bosses.lua), as long as its card
     loot = {},       -- [leader|raid|week] = what dropped, who got it (Loot.lua), gone at the weekly reset (officers: after 30 days)
     rollCheck = {},  -- were the game's roll numbers the same on another computer? (Loot.lua)

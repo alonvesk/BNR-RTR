@@ -1,5 +1,15 @@
 # Blades and Roses Ready to Raid (BNR RTR) - Changelog
 
+## 1.2.4
+- Fixed: "came" in the raid history counted the leader's raid group wherever it was. With two raids planned at the same time, the
+  group of one was noted for the other too, and the people of the other team as "Didn't come". Only the time in the raid's own dungeon
+  counts now; a raid the team never entered says "not tracked". Raids already in the history stay as they are.
+- Fixed: a raid that went on into the weekly reset had "0" bosses in the history, or none at all. The bosses killed before the
+  reset are now kept (the raid leader needs this version).
+- After the weekly reset, a raid from before it ends by itself 10 minutes after the team has left the dungeon, instead of 6 hours
+  after its start. While the team is still inside, it goes on.
+- Fixed: what dropped after the weekly reset, with the team still in the raid, was missing from that raid's loot.
+
 ## 1.2.3
 - Fixed: "Boss list" of an ended raid whose result nobody noted showed the leader's lockout of now, also after the team had
   raided on (day 1 with the bosses of day 3). It now says that the result isn't known.

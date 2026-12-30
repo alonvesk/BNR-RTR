@@ -156,8 +156,40 @@ function BNR:checkMyLockouts(force)
     local changed = sig ~= self.lockoutSig
     self.lockoutSig = sig
     self.db.lockouts[key] = { t = self:now(), name = me, raids = raids }
+    self:noteMyWeek(key, raids)
     if changed or force then
         self:sendMyLockouts()
+    end
+end
+
+-- (user, 30 Dec) A raid going on over the weekly reset: the game forgets its bosses then. What I had killed is kept
+-- here through the week after. myWeeks[nameKey] = { now = { week, t, raids = { [raidKey] = { [index] = true } } }, before = the same }
+function BNR:noteMyWeek(key, raids)
+    local week = self:lastWeeklyReset()
+    local mine = self.db.myWeeks[key] or {}
+    if mine.now and (mine.now.week or 0) < week - 600 then
+        mine.before = mine.now
+    end
+    mine.now = { week = week, t = self:now(), raids = {} }
+    for _, raid in pairs(raids) do
+        if raid.raid then
+            local killed = {}
+            for index in pairs(raid.killed) do
+                killed[index] = true
+            end
+            mine.now.raids[raid.raid] = killed
+        end
+    end
+    self.db.myWeeks[key] = mine
+end
+
+-- mine of the lockout week that began then; nil: not read in that week
+function BNR:myWeekOf(name, week)
+    local mine = self.db.myWeeks[self:nameKey(name or "") or ""]
+    for _, one in pairs(mine or {}) do
+        if math.abs((one.week or 0) - week) < 600 then
+            return one
+        end
     end
 end
 
@@ -350,6 +382,16 @@ function BNR:pruneLockouts()
         end
         if (entry.t or 0) < last then
             self.db.lockouts[key] = nil -- sent before the reset: nothing of it counts any more
+        end
+    end
+    for key, mine in pairs(self.db.myWeeks) do
+        for part, one in pairs(mine) do
+            if (one.week or 0) < last - WEEK - 600 then
+                mine[part] = nil
+            end
+        end
+        if not next(mine) then
+            self.db.myWeeks[key] = nil
         end
     end
     for key, raids in pairs(self.db.teamKills) do

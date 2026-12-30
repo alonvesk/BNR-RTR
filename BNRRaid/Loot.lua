@@ -158,6 +158,11 @@ function BNR:lootPlace()
     return name and self:raidKeyOf(name, safe(id)) or nil, name or nil
 end
 
+-- the same for the attendance (the Lab changes this one too, but a known raid is never taken for another)
+function BNR:raidPlace()
+    return self:lootPlace()
+end
+
 function BNR:lootBoss(raidKey, fight, name)
     fight = tonumber(fight) or 0
     if fight == 0 then
@@ -541,7 +546,14 @@ local function tellDrop(place, key)
 end
 
 -- this very roll is in another leader's list: an hour ago I was in their group
-local function elsewhere(place, key)
+-- t: when it dropped. (30 Dec) After the weekly reset the game's history still has the rolls from before it: they are in
+-- the list of the week before
+local function elsewhere(place, key, t)
+    local before = groupOf({ leader = place.leader, raid = place.raid, week = place.week - WEEK })
+    local old = before and t and before.items[keyIn(before, key)]
+    if old and (t < place.week or math.abs(t - (old.t or 0)) < 3600) then
+        return true
+    end
     if key:find("^m%d+:") then
         return false -- (a boss's corpse has the same key for every team)
     end
@@ -592,7 +604,7 @@ local function historyDrop(fight, number, place, since)
         t = math.floor(BNR:now() - math.max(0, (clock - start) / 1000) + 0.5)
     end
     local age = BNR:now() - t
-    if t < math.max(since - 5, place.from) or elsewhere(place, "h" .. number) then
+    if t < math.max(since - 5, place.from) or elsewhere(place, "h" .. number, t) then
         return -- (from before this raid)
     end
     local winner = type(info.winner) == "table" and BNR:normalizeName(safe(info.winner.playerName)) or nil
@@ -698,7 +710,10 @@ BNR:on("LOOT_OPENED", function()
             seen[at] = (seen[at] or 0) + 1
             -- (a chest after the boss is the boss's; a corpse that isn't a known boss is trash)
             local boss = CORPSES[tonumber(npc) or 0] or (guid:find("^GameObject") and justKilled(place.raid, 180)) or TRASH
-            found(place, plainKey("m" .. at .. ":" .. seen[at]), { i = item, q = quality, b = boss, t = BNR:now() })
+            local key = plainKey("m" .. at .. ":" .. seen[at])
+            if not elsewhere(place, key, BNR:now()) then
+                found(place, key, { i = item, q = quality, b = boss, t = BNR:now() })
+            end
         end
     end
 end)
@@ -1029,7 +1044,7 @@ end
 local function told(sender, place, key, ...)
     key = plainKey(key)
     local row, hop = readRow(key, ...)
-    if not row or elsewhere(place, key) then
+    if not row or elsewhere(place, key, row.t) then
         return
     end
     local theirW = row.w
@@ -1076,7 +1091,7 @@ local function toldTrade(sender, place, single, key, item, quality, boss, t, win
     local theirKey = key
     key = plainKey(key)
     local row = readRow(key, item, quality, boss, t, winner, roll, passed)
-    if not row or elsewhere(place, key) then
+    if not row or elsewhere(place, key, row.t) then
         return
     end
     local hops = readPath(path, row)
@@ -1295,6 +1310,16 @@ end
 ---------------------------------------------------------------------------
 -- For the raid page
 ---------------------------------------------------------------------------
+-- (30 Dec) A raid that went on over the weekly reset: what dropped after it is in the next week's list (kept by the week
+-- of the drop). That list, up to the raid's end; nil: no reset came while it ran.
+local function overReset(place, over)
+    local after = place.week + WEEK
+    if over <= after or after > BNR:lastWeeklyReset() + 600 then
+        return nil
+    end
+    return { place = { leader = place.leader, raid = place.raid, week = after }, before = over + LATE }
+end
+
 -- whose loot a raid shows: its leader's, and the days it continues in this week when another one led them
 local function groupsFor(event)
     local list = {}
@@ -1310,6 +1335,7 @@ local function groupsFor(event)
             list[#list + 1] = { place = { leader = source.name, raid = raidKey, week = week },
                 -- an ended raid keeps what it had: the leader may go on with another day
                 before = BNR:isEnded(day) and (BNR:endMoment(day) or 0) + LATE or nil }
+            list[#list + 1] = overReset(list[#list].place, BNR:endMoment(day) or 0)
         end
     end
     return list
@@ -1422,7 +1448,14 @@ function BNR:lootLog(entry)
     else
         local place = logPlace(entry)
         local group = place and groupOf(place)
+        local after = place and overReset(place, math.min(entry.t or 0, (entry.time or 0) + 6 * 3600))
+        local later = after and groupOf(after.place)
         items = group and group.items
+        for key, item in pairs(later and later.items or {}) do
+            if (item.t or 0) <= after.before then
+                rows[#rows + 1] = { key = key, item = item }
+            end
+        end
     end
     for key, item in pairs(items or {}) do
         rows[#rows + 1] = { key = key, item = item }
@@ -1443,6 +1476,10 @@ function BNR:askLootLog(entry)
         return
     end
     ask(place, place.week == self:lastWeeklyReset() and "LTQ" or "LHQ")
+    local after = overReset(place, math.min(entry.t or 0, (entry.time or 0) + 6 * 3600))
+    if after then
+        ask(after.place, after.place.week == self:lastWeeklyReset() and "LTQ" or "LHQ")
+    end
 end
 
 -- an officer logged in: this week's raids that began without them (once a session)

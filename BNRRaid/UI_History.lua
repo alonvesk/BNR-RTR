@@ -319,7 +319,7 @@ function UI:showHistoryDetail(id)
         page.summary:SetText("|cffff4040" .. T("Cancelled by %s"):format(entry.cancelledBy) .. "|r"
             .. (entry.cancelledAt and ("  |cffb0b0b0(" .. BNR:dayText(entry.cancelledAt) .. " " .. BNR:clockText(entry.cancelledAt) .. ")|r") or ""))
     else
-        page.summary:SetText(unknown and T("Nobody tracked this raid's group (the leader wasn't online).")
+        page.summary:SetText(unknown and T("Not tracked: the leader wasn't online, or the team never went into this raid.")
             or T("%d came, %d in the team"):format(came, planned))
     end
     if entry.autoRemoved then

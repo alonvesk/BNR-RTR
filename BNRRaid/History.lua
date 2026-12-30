@@ -2,7 +2,9 @@ local _, BNR = ...
 
 -- Raid history and who really came.
 -- While a raid runs (30 minutes before its start until 6 hours after: 1.1.11, was 4), the raid leader's addon looks at the
--- raid group once a minute. Whoever is in it for 5 minutes or more after the start counts as there.
+-- raid group once a minute, but only while it is in this raid's dungeon (30 Dec: a leader with two raids at 20:00 had
+-- the Hyjal group noted for Barrow too). Whoever is in it for 5 minutes or more after the start counts as there.
+-- A dungeon the team never entered: nobody "didn't come", it is "not tracked".
 -- 6 hours after the start (when the raid's card moves to Ended), or at "End raid", the leader's addon writes the raid into the history and sends it to the guild:
 -- everyone of the team (came / didn't come) and anyone else who joined the group.
 --   history[id] = { id, t, raid, title, time, leader, members = { [nameKey] = { name, class, role, planned, attended, minutes } } }
@@ -11,9 +13,14 @@ local _, BNR = ...
 
 local WINDOW_BEFORE = 30 * 60
 local WINDOW_AFTER = 6 * 3600 -- (1.1.11: as long as the raid counts as running; 1.1.10 and older: 4 hours)
-local MIN_MINUTES = 5 -- minutes seen in the group (counted out of combat, once a minute)
+local MIN_MINUTES = 5 -- minutes seen in the group (once a minute; a fight counts for who was there before and after it)
 local EDGE = 10 * 60  -- joined / left by less than this: not worth a word
 local KEEP_DAYS = 60 -- the guild looks at who stays with it: two months
+
+local LEFT_AFTER = 10 * 60 -- after the weekly reset: out of the raid this long = the team is done (a wipe's run back is shorter)
+local STILL_IN = 3 -- so many of the group still in the raid: it goes on, even with the leader outside
+
+local loadedAt = 0
 
 local function nextStamp(old)
     return math.max((old or 0) + 1, BNR:now())
@@ -22,12 +29,40 @@ end
 ---------------------------------------------------------------------------
 -- Watching the raid group (leader only)
 ---------------------------------------------------------------------------
+-- (user, 30 Dec) is my raid group in this raid's dungeon now?
+local function groupInside(event, track)
+    if not IsInRaid() then
+        return false
+    end
+    local place, name = BNR:raidPlace()
+    if not place and name and GetLocale and not (GetLocale() or "en"):find("^en") then
+        place = "ANY" -- (a raid's name in another language: can't tell which)
+    elseif not place and not name and track.lastIn and BNR:now() - track.lastIn <= 150
+        and InCombatLockdown and InCombatLockdown() then
+        return true -- (the game may hide where we are during a fight)
+    end
+    if place and (place == "ANY" or place == BNR:raidInfo(event.raid).key) then
+        local ok, zone = pcall(GetRealZoneText)
+        track.zone = ok and not BNR.hasSecret(zone) and zone or track.zone
+        return true
+    end
+    local inside = 0
+    for index = 1, track.zone and GetRaidRosterInfo and GetNumGroupMembers() or 0 do
+        local ok, _, _, _, _, _, _, zone = pcall(GetRaidRosterInfo, index)
+        if ok and not BNR.hasSecret(zone) and zone == track.zone then
+            inside = inside + 1
+        end
+    end
+    return inside >= STILL_IN
+end
+
 function BNR:trackRaids()
     if self.testMode then
         return
     end
     local now = self:now()
     local me = self:me()
+    local last, done = self:lastWeeklyReset(), {}
     for _, event in pairs(self.db.events) do
         local myTeam = self:leaderTeam(event, me)
         if event.status ~= "deleted" and myTeam and not self:isEnded(event) -- (in Ended: not watched any more)
@@ -35,10 +70,25 @@ function BNR:trackRaids()
             local id = self:historyID(event, myTeam)
             local track = self.db.tracking[id] or { seen = {} }
             self.db.tracking[id] = track
-            track.watched = true
+            local inside = now >= event.time and groupInside(event, track)
+            -- (user, 30 Dec) the weekly reset came while it ran: it ends by itself once the team has left the dungeon.
+            -- Never seen inside (still inviting, or not there): 6 hours, as always
+            if now >= event.time then
+                if inside then
+                    track.lastIn = now
+                    track.watched = true
+                elseif event.time < last and track.lastIn and self:teamCount(event) == 1
+                    and now - math.max(track.lastIn, loadedAt) >= LEFT_AFTER then
+                    table.insert(done, event)
+                end
+            end
             -- out of combat only: in combat the game may hide unit names from addons
             local inCombat = InCombatLockdown and InCombatLockdown()
-            if IsInRaid() and now >= event.time and not inCombat then
+            if inside and inCombat then
+                track.fight = (track.fight or 0) + 1
+            elseif inside then
+                local fight, calm = track.fight or 0, track.calm
+                track.fight, track.calm = 0, now
                 track.sizes = track.sizes or {} -- how big the group was, minute by minute
                 table.insert(track.sizes, { now, GetNumGroupMembers() })
                 for index = 1, GetNumGroupMembers() do
@@ -51,13 +101,17 @@ function BNR:trackRaids()
                         local key = name:lower()
                         local _, _, class = pcall(UnitClass, unit)
                         local seen = track.seen[key] or { name = name, class = class, minutes = 0, first = now }
-                        seen.minutes = seen.minutes + 1
+                        seen.minutes = seen.minutes + 1 + (calm and seen.last == calm and fight or 0)
                         seen.last = now
                         track.seen[key] = seen
                     end
                 end
             end
         end
+    end
+    for _, event in ipairs(done) do
+        self:endRaid(event)
+        self:print(BNR.T("%s ended by itself: the weekly reset has passed and the team has left the raid."):format(event.title))
     end
     self:finishRaids()
 end
@@ -147,17 +201,21 @@ function BNR:writeHistory(event, cancelled, team)
         leader = self:leaderOf(event, team or 1), host = event.host, members = {},
         cancelledBy = cancelled and (event.cancelledBy or self:me()) or nil, cancelledAt = cancelled and self:now() or nil }
     local timesOf = groupTimes(track, event.time or 0)
+    local anyone = false -- (went in and out again, nobody long enough: not a raid)
+    for _, seen in pairs(track and track.seen or {}) do
+        anyone = anyone or seen.minutes >= MIN_MINUTES
+    end
     -- the team: came or not (a cancelled raid: nobody, "Cancelled by X" says it all)
     for key, signup in pairs(cancelled and {} or event.signups or {}) do
         local inTeam = self:teamOf(event, signup.name)
         if (team and inTeam == team or (not team and self:isTeam(event, inTeam))) and self:stateOf(event, signup) ~= "declined" then
             local seen = track and track.seen[key]
             local attended = nil -- unknown: nobody watched the group
-            if track and track.watched then
+            if track and track.watched and anyone then
                 attended = seen ~= nil and seen.minutes >= MIN_MINUTES
             end
             entry.members[key] = { name = signup.name, class = signup.class, role = signup.role, planned = true,
-                attended = attended, minutes = seen and seen.minutes or 0 }
+                attended = attended, minutes = attended ~= nil and seen and seen.minutes or 0 }
             if attended then
                 entry.members[key].from, entry.members[key].left = timesOf(seen)
             end
@@ -182,6 +240,7 @@ function BNR:writeHistory(event, cancelled, team)
     self.db.history[id] = entry
     self.db.tracking[id] = nil
     if not cancelled then
+        self:endOverReset(event)
         self:writeBossEnds() -- (what was killed, into the entry before it is sent)
         self:bossesToHistory(id)
     end
@@ -355,6 +414,9 @@ BNR.comm.AH = function(sender, id, t, raid, time, leader, host, cancelledBy, can
     t = tonumber(t) or 0
     bosses = tonumber(bosses) -- (1.2.1; nil: not known, or from an older version)
     if bosses and (bosses < 0 or bosses >= 2 ^ 30 or bosses ~= math.floor(bosses)) then
+        bosses = nil
+    end
+    if BNR:emptyOverReset(time, t, bosses == 0) then
         bosses = nil
     end
     leader = BNR:normalizeName(leader)
@@ -578,6 +640,7 @@ function BNR:nextHistoryAnswer()
 end
 
 BNR:whenLoaded(function()
+    loadedAt = BNR:now()
     C_Timer.NewTicker(60, function()
         BNR:trackRaids()
         BNR:pruneOld() -- the weekly reset: old raid cards go away
