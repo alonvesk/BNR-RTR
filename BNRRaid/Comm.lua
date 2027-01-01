@@ -412,12 +412,13 @@ function BNR:sendSignup(event, entry)
         entry.spec or "", entry.ilvl or 0, entry.gs or 0, entry.answer or "", entry.answerT or 0, "",
         (entry.guest and "g" or "") .. (entry.fromGroup and "l" or "") .. (entry.autoLeader and "a" or "") .. (entry.asked and "k" or ""),
         entry.offRole or "", entry.offSpec or "", -- offspec (1.1.4): older addons ignore these
-        entry.asked and entry.askedBy or "" } -- who asked them (1.1.8, with the "k" flag)
+        entry.asked and entry.askedBy or "", -- who asked them (1.1.8, with the "k" flag)
+        entry.firstSure and entry.t - entry.first or "" } -- 1.2.5: signed up that many seconds before entry.t
     -- the note sits in the middle: it gets the room the other fields leave (they are never cut any more)
     local note = clean(entry.note or "")
     local cut
-    fields[12], cut = fitNote(note, MAX_MESSAGE - messageLength("SU", fields, 16))
-    self:send("SU", unpack(fields, 1, 16))
+    fields[12], cut = fitNote(note, MAX_MESSAGE - messageLength("SU", fields, 17))
+    self:send("SU", unpack(fields, 1, 17))
     if cut and not entry.noteCut then
         self:send("SN", event.id, entry.t, entry.name, (BNR.cutBytes(note, 180)))
     end
@@ -488,8 +489,10 @@ BNR.comm.EV = function(sender, id, rev, host, t, raid, title, teams, minGS, stat
     end
 end
 
-BNR.comm.SU = function(sender, id, t, name, status, role, class, spec, ilvl, gs, answer, answerT, note, flags, offRole, offSpec, askedBy)
+BNR.comm.SU = function(sender, id, t, name, status, role, class, spec, ilvl, gs, answer, answerT, note, flags, offRole, offSpec, askedBy, since)
     flags = flags or ""
+    since = tonumber(since)
+    since = since and since >= 0 and since or nil
     BNR:mergeSignup(id, {
         t = tonumber(t) or 0, name = BNR:normalizeName(name) or sender, status = status, role = role ~= "" and role or nil,
         class = class ~= "" and class or nil, spec = spec ~= "" and spec or nil,
@@ -501,6 +504,7 @@ BNR.comm.SU = function(sender, id, t, name, status, role, class, spec, ilvl, gs,
         asked = flags:find("k", 1, true) and true or nil,
         askedBy = flags:find("k", 1, true) and askedBy and askedBy ~= "" and BNR:normalizeName(askedBy) or nil,
         noteCut = (note or ""):sub(-2) == ".." or nil, -- the whole note comes in SN
+        first = since and (tonumber(t) or 0) - since, firstSure = since and true or nil,
     })
 end
 

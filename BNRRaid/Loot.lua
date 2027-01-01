@@ -118,6 +118,8 @@ local function qualityOf(link, item)
     return quality or safe((select(3, BNR.getItemInfo(item))))
 end
 
+BNR.itemOf, BNR.qualityOf = itemOf, qualityOf
+
 -- worth a row: purple and orange always, blue only when it doesn't stack (materials, potions).
 -- A blue one the game hasn't loaded yet: not now (it is asked for here, and read again a little later)
 local function counts(item, quality)
@@ -221,7 +223,10 @@ local function here()
     end
     local event, leader = raidGoing(raidKey)
     if not event then
-        return nil
+        -- (30 Dec) a raid of "Big Raids" without a plan: its leader may not have the addon. Kept for whoever leads the group.
+        leader = BNR:bigGroupLeader(raidKey)
+        return leader and { raid = raidKey, leader = leader, week = BNR:lastWeeklyReset(), mine = BNR:sameName(leader, BNR:me()),
+            from = BNR:now() - 3 * 3600 } or nil
     end
     if raidKey == "ANY" then
         raidKey = BNR:raidInfo(event.raid).key -- (the Lab: any dungeon)

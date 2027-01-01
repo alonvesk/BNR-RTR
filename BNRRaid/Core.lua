@@ -2,7 +2,7 @@
 local ADDON_NAME, BNR = ...
 _G.BNRRaidPlanner = BNR
 
-BNR.version = "1.2.4"
+BNR.version = "1.2.5"
 BNR.prefix = "BNRRaid"
 BNR.MEDIA = "Interface\\AddOns\\" .. ADDON_NAME .. "\\Media\\"
 BNR.EMBLEM = BNR.MEDIA .. "Emblem"
@@ -45,6 +45,10 @@ BNR.GUILD_DEFAULTS = {
     loot = {},       -- [leader|raid|week] = what dropped, who got it (Loot.lua), gone at the weekly reset (officers: after 30 days)
     rollCheck = {},  -- were the game's roll numbers the same on another computer? (Loot.lua)
     troubles = {},   -- [nameKey] = trouble others reported (officers only)
+    bigDrafts = {},  -- [id] = who was there when a 40-man boss died, until an officer loads it (Points.lua), kept 30 days
+    bigRaids = {},   -- [ONYXIA][id] = a loaded raid: who came, who won what (PointsLoad.lua); the scores are counted from these
+    bigSwitch = {},  -- { on, t, by }: the guild master turned "Big Raids" on or off (PointsSync.lua)
+    bigLeader = {},  -- [ONYXIA] = { name, t, by }: who leads the guild's raid, picked by the guild master (PointsSync.lua)
 }
 
 local function copyDefaults(target, defaults)
@@ -372,13 +376,17 @@ function BNR:scanGuild()
         return
     end
     wipe(self.guild)
+    local whole = true
     for index = 1, count do
         local raw, rankName, rankIndex, level, _, _, _, _, online, _, class = GetGuildRosterInfo(index)
         local name = self:normalizeName(raw)
         if name then
             self.guild[name:lower()] = { name = name, raw = raw, rankIndex = rankIndex, rankName = rankName, level = level, class = class, online = online and true or false }
+        else
+            whole = false
         end
     end
+    self.guildWhole = whole -- (every name known: who isn't in it isn't in the guild)
 end
 
 function BNR:guildMember(name)

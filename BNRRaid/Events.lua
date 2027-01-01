@@ -643,6 +643,23 @@ local function nextStamp(old)
     return math.max((old or 0) + 1, BNR:now())
 end
 
+-- (user, 1 Jan) When somebody signed up. entry.t is the time of the last change (new gear moves it), so the first one is kept beside it:
+--   first = that time; firstSure = it comes from a version that writes it down. Not sure (signed up with an older version): the
+--   earliest time this computer knows; it isn't sent on.
+local function stampSignup(entry)
+    if entry.t then
+        entry.first = entry.first or entry.t
+        entry.t = nextStamp(entry.t)
+    else
+        entry.t = nextStamp(nil)
+        entry.first, entry.firstSure = entry.t, true
+    end
+end
+
+function BNR:signedAt(entry)
+    return entry.first or entry.t or 0
+end
+
 ---------------------------------------------------------------------------
 -- Officer: create / change / cancel
 ---------------------------------------------------------------------------
@@ -750,7 +767,7 @@ function BNR:ensureTeamLeader(event, team)
     end
     entry.answer = "yes"
     entry.answerT = self:placeOf(event, leader).t
-    entry.t = nextStamp(entry.t)
+    stampSignup(entry)
     self:sendSignup(event, entry)
 end
 
@@ -808,7 +825,7 @@ function BNR:refreshMySignups()
                 end
             end
             if changed then
-                entry.t = math.max((entry.t or 0) + 1, now)
+                stampSignup(entry)
                 self:sendSignup(event, entry)
             end
         end
@@ -832,7 +849,7 @@ function BNR:checkMyLeads()
             if gear then
                 entry.ilvl, entry.gs = gear.ilvl or entry.ilvl, gear.gs or entry.gs
             end
-            entry.t = nextStamp(entry.t)
+            stampSignup(entry)
             self:sendSignup(event, entry)
             self:sendGear(me)
         end
@@ -887,7 +904,7 @@ local function updateMine(event, change)
         BNR:updateMyGear(false)
         gear = BNR:myGear()
     end
-    entry.t = nextStamp(entry.t)
+    stampSignup(entry)
     local keptSpec, keptOffSpec, keptRole, keptOffRole = entry.spec, entry.offSpec, entry.role, entry.offRole
     local keptStatus, keptGS, keptIlvl = entry.status, entry.gs or 0, entry.ilvl or 0
     entry.class, entry.spec = class, spec
@@ -930,6 +947,9 @@ local function updateMine(event, change)
     local otherSpec = entry.role ~= keptRole or (keptSpec ~= nil and entry.spec ~= keptSpec)
     if not fresh and not otherSpec and keptGS > (entry.gs or 0) then
         entry.gs, entry.ilvl = keptGS, keptIlvl
+    end
+    if fresh then
+        entry.first, entry.firstSure = entry.t, true -- (again after cancelling: at the end of the line)
     end
     event.signups[key] = entry
     BNR:sendSignup(event, entry)
@@ -1193,7 +1213,7 @@ function BNR:inviteBack(event, source, withTeam, withOthers)
             end
             entry.status = "signed"
             entry.answer, entry.answerT = nil, nil
-            entry.t = nextStamp(entry.t)
+            stampSignup(entry)
             self:sendSignup(event, entry)
             -- straight into the old place, as a question: a Yes puts them back there
             local before = self:teamOf(source, name)
@@ -1316,6 +1336,7 @@ function BNR:askToRaid(event, name)
     local entry = { name = (member and member.name) or (old and old.name) or name, class = class, role = role, spec = spec,
         offRole = offRole, offSpec = offSpec, note = "", status = "signed", asked = true, askedBy = self:me(),
         ilvl = (gear and gear.ilvl) or 0, gs = (gear and gear.gs) or 0, t = nextStamp(old and old.t) }
+    entry.first, entry.firstSure = entry.t, true
     event.signups[key] = entry
     self:sendSignup(event, entry)
     BNR.setPlace(event, entry.name, self.INVITED) -- the letter (setPlace is defined further down the file)
@@ -1331,7 +1352,7 @@ function BNR:takeBackAsk(event, name)
     local entry = event.signups[self:nameKey(name) or ""]
     if entry then
         entry.status = "cancelled"
-        entry.t = nextStamp(entry.t)
+        stampSignup(entry)
         self:sendSignup(event, entry)
     end
     takeOff(event, name, self.REMOVED, nil)
@@ -1636,7 +1657,7 @@ function BNR:assign(event, name, team)
     if entry and entry.guest and (team == 0 or team == self.INVITED) then
         -- not in the guild: out of the team means out of the raid
         entry.status = "cancelled"
-        entry.t = nextStamp(entry.t)
+        stampSignup(entry)
         self:sendSignup(event, entry)
     end
     self:refreshAll()
@@ -1891,6 +1912,10 @@ function BNR:mergeSignup(id, incoming)
         return -- (1.1.12) changed after the raid ended (an older version): the ended raid stays as it was
     end
     local old = event.signups[key]
+    if old and old.t == incoming.t and incoming.firstSure and not old.firstSure then
+        old.first, old.firstSure = incoming.first, true -- (the same copy had come through an older version)
+        self:refreshAll()
+    end
     if old and (old.t or 0) >= incoming.t then
         -- older copy: only its answer can be newer
         if keepAnswer(old, incoming) then
@@ -1900,6 +1925,9 @@ function BNR:mergeSignup(id, incoming)
         return
     end
     keepAnswer(incoming, old)
+    if old and not incoming.firstSure and old.status ~= "cancelled" and incoming.status ~= "cancelled" then
+        incoming.first, incoming.firstSure = self:signedAt(old), old.firstSure -- (changed with an older version)
+    end
     -- 1.1.12: the highest GS since signing up stays, also when the sender's version (1.1.11 or older) sends a
     -- lower one (other gear, a fishing pole). Starts over after cancelling, or with another role / spec.
     if old and old.status ~= "cancelled" and incoming.status ~= "cancelled"
@@ -2273,6 +2301,7 @@ local function roleFor(unit, class)
     end
     return "DAMAGER"
 end
+BNR.roleFor = roleFor
 
 -- Leader: change the role of someone they added from the group (the others pick their own role)
 function BNR:setRole(event, name, role)
@@ -2281,7 +2310,7 @@ function BNR:setRole(event, name, role)
         return
     end
     entry.role = role
-    entry.t = nextStamp(entry.t)
+    stampSignup(entry)
     self:sendSignup(event, entry)
     self:refreshAll()
 end
@@ -2326,7 +2355,7 @@ function BNR:addGroupToTeam(event, quiet, team)
                     -- in the group already: counts as a yes
                     entry.answer = "yes"
                     entry.answerT = self:placeOf(event, name).t
-                    entry.t = nextStamp(entry.t)
+                    stampSignup(entry)
                     self:sendSignup(event, entry)
                     added = added + 1
                 end

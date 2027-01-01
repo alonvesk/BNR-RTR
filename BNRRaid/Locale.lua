@@ -88,6 +88,8 @@ BNR.alwaysViFont = CreateFont and CreateFont("BNRRP_AlwaysVietnamese")
 -- (1.1.11) small and bold (the leader on the raid cards): Fira bold in Vietnamese; the game's font has no bold,
 -- so in English it is the game's small font with an outline (thicker strokes)
 BNR.boldSmallFont = CreateFont and CreateFont("BNRRP_BoldSmall")
+-- (1.2.5) headings over a picture: a size up, bold, outlined in both languages
+BNR.boldHeadFont = CreateFont and CreateFont("BNRRP_BoldHead")
 
 function BNR:applyFonts()
     local vi = self:language() == "vi"
@@ -114,6 +116,13 @@ function BNR:applyFonts()
         local file, size = GameFontNormalSmall:GetFont()
         if not (vi and self.boldSmallFont:SetFont(self.FONT_VI_BOLD, size or 10, "") ~= false) then
             self.boldSmallFont:SetFont(file, size or 10, "OUTLINE")
+        end
+    end
+    if self.boldHeadFont and GameFontNormal then
+        self.boldHeadFont:CopyFontObject(GameFontNormal)
+        local file, size = GameFontNormal:GetFont()
+        if not (vi and self.boldHeadFont:SetFont(self.FONT_VI_BOLD, size or 12, "OUTLINE") ~= false) then
+            self.boldHeadFont:SetFont(file, size or 12, "OUTLINE")
         end
     end
 end

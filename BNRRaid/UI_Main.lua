@@ -619,6 +619,23 @@ local function roleButton(parent, role)
     return button
 end
 
+-- The guild's logo (drawn by GM Leonheart) on the title bar: hilt and roses behind the paper, "Ready to Raid" under it.
+-- It stands out above the window; no mouse, so the title bar below still moves the window.
+local LOGO_W, LOGO_H, LOGO_TOP = 256, 128, 92 -- (the picture has 2 pixels for each of these)
+local LOGO_RIGHT = WIDTH / 2 + 106 -- where the paper ends, from the window's left edge
+local function buildLogo(frame)
+    Style:plainTop(frame)
+    local logo = CreateFrame("Frame", nil, frame)
+    logo:SetSize(LOGO_W, LOGO_H)
+    logo:SetPoint("TOP", frame, "TOP", 0, LOGO_TOP)
+    logo:SetFrameLevel(frame.languageButton:GetFrameLevel())
+    logo:EnableMouse(false)
+    logo.picture = logo:CreateTexture(nil, "ARTWORK")
+    logo.picture:SetAllPoints()
+    logo.picture:SetTexture(BNR.MEDIA .. "Title")
+    frame.logo = logo
+end
+
 function UI:buildMain()
     if self.main then
         return self.main
@@ -630,6 +647,9 @@ function UI:buildMain()
     mark:SetPoint("CENTER", body, "CENTER", LEFT_W / 2, -10)
 
     UI:buildLanguageButton(frame)
+    buildLogo(frame)
+    frame:ClearAllPoints()
+    frame:SetPoint("CENTER", 0, -16) -- (a little lower: room for the hilt above it)
 
     local left = UI:buildRaidList(frame, body)
 
@@ -1281,6 +1301,7 @@ function UI:buildMain()
     UI:refreshVersionTag()
     frame:HookScript("OnHide", function()
         UI:resetPages() -- open again on the raid view
+        UI:showMainTab("calendar")
         if UI.loot then
             UI.loot:Close() -- (it belongs to the raid page)
         end
@@ -1291,8 +1312,10 @@ function UI:buildMain()
     frame:SetScript("OnShow", function()
         BNR:requestGuildRoster()
         BNR:updateMyGear(false)
+        UI:refreshMainTabs()
         UI:refreshMain()
     end)
+    UI:buildMainTabs(frame) -- (UI_Points.lua) "Raid Calendar" / "Big Raids"
     return frame
 end
 
@@ -1527,6 +1550,7 @@ function UI:refreshMain()
         return
     end
     frame.title:SetText(BNR.testMode and "BNR RTR - Ready to Raid (TEST)" or "BNR RTR - Ready to Raid")
+    self:refreshVersionTag()
     frame.languageButton:Refresh()
 
     local events = self:refreshRaidList(frame)
@@ -1772,6 +1796,10 @@ function UI:refreshMain()
         if sa ~= sb then
             return sa < sb
         end
+        -- (user, 1 Jan) signed up and waiting for the leader: who signed up first is first; the rest by role and GS as before
+        if states[a] == "signed" and BNR:signedAt(a) ~= BNR:signedAt(b) then
+            return BNR:signedAt(a) < BNR:signedAt(b)
+        end
         local ra, rb = ROLE_ORDER[a.role or "DAMAGER"] or 3, ROLE_ORDER[b.role or "DAMAGER"] or 3
         if ra ~= rb then
             return ra < rb
@@ -1867,6 +1895,7 @@ function UI:toggleMain()
     else
         self.detailTabFor = nil -- (1.1.12) the window opens on "Raid info"
         self.signupDropOpen = false -- (and the sign-up form folded)
+        self:showMainTab("calendar")
         frame:Open()
         self:refreshMain()
     end
@@ -1877,6 +1906,7 @@ function UI:openMain(eventID)
         self.reminder:Hide()
     end
     local frame = self:buildMain()
+    self:showMainTab("calendar")
     if eventID then
         self.selected = eventID
         self.followSelected = true -- (the list opens the tab this raid is in)
@@ -1959,6 +1989,7 @@ end
 
 function UI:openPage(name, arg)
     local frame = self:buildMain()
+    self:showMainTab("calendar")
     if not self.pages[name] then
         self.pages[name] = BUILDERS[name]()
         -- a page that scrolls (the raid page) sits in its own scroll frame
@@ -2351,6 +2382,9 @@ function UI:refreshVersionTag()
         return
     end
     local text = "v" .. (BNR.version or "?")
+    if BNR.testMode then -- (the title used to say it)
+        text = text:gsub("%-beta$", "") .. " |cffff9933TEST|r"
+    end
     if BNR.newestVersion then
         text = text .. "  |cffff9933" .. T("(new: %s)"):format(BNR.newestVersion) .. "|r"
     end
@@ -2402,6 +2436,12 @@ function UI:refreshSyncTag()
     local alert = state ~= "noguild" and #BNR:syncTroubles(true) > 0
     tag.alert:SetShown(alert)
     tag:SetWidth(18 + (tag.text:GetStringWidth() or 80) + (alert and 12 or 0))
+    -- no room left beside the logo (a long word, a newer version named too): only the icon, the words are in its tip
+    local left, from = tag:GetLeft(), self.main:GetLeft()
+    if left and from and left > from and left - from < LOGO_RIGHT then
+        tag.text:SetText("")
+        tag:SetWidth(18 + (alert and 12 or 0))
+    end
 end
 
 function UI.syncTipLines()

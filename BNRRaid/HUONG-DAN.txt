@@ -15,7 +15,7 @@ THÀNH VIÊN
    - Thông tin raid: raid, leader, ngày giờ, GS tối thiểu, số người đăng ký / trong team, tình trạng của bạn
      (nút Đăng ký / Hủy đăng ký). Dưới là ghi chú của leader: link màu xanh, bấm vào để chép (Ctrl+C).
      Dưới ghi chú là thư của leader nếu có (câu hỏi Có / Không, dự bị, không được chọn).
-   - Danh sách đăng ký: thanh "Đăng ký của bạn" (đã đăng ký thì ghi tình trạng của bạn) - bấm vào để mở khung
+   - Danh sách đăng ký (ai đăng ký trước đứng trên): thanh "Đăng ký của bạn" (đã đăng ký thì ghi tình trạng của bạn) - bấm vào để mở khung
      đăng ký; cột Ghi chú có icon tờ giấy, rê chuột vào để đọc ghi chú của người đó.
    - Danh sách boss: số lớn ở trên là số boss team đã giết trong tuần. Mỗi boss một khung có hình. Dòng Team = lockout của leader, dòng Bạn = lockout của bạn.
      Hình xám có dấu X: team đã giết boss đó. Dòng Bạn: dấu check = đã giết như team; ! vàng = team đã giết mà bạn chưa
@@ -125,6 +125,17 @@ OFFICER / LEADER
   "Mời tất cả": ai đang ở trong nhóm được đưa vào team (đã xác nhận; người ngoài guild có dấu cảnh báo),
   rồi mời những người còn lại của team. "Trao lead": cho leader làm trưởng nhóm.
   Chuột phải vào tên: vào team / dự bị / về Đã xác nhận / mời vào nhóm / nhắn tin / xem đồ.
+
+BIG RAIDS (raid 40 người, bắt đầu với Onyxia)
+- Hai tab ở mép trên cửa sổ: Raid Calendar (lịch raid) và Big Raids. Chỉ thấy tab Big Raids khi GM đã bật cho guild.
+- Mỗi tuần một bảng: ai có mặt lúc boss chết, thắng món nào, điểm tuần trước / tuần này / tuần sau. Bấm hình tuần ở giữa để chọn
+  tuần khác. "Xem đủ" mở cả danh sách ở cửa sổ riêng. Vòng xoay bên phải: cả guild / riêng mình. Ô tìm tên ở trên bảng.
+- Điểm: -1 được ưu tiên trước, rồi +0, rồi +1. Đầy đủ ở nút "Luật raid". Dấu ! cạnh tên: nghỉ từ 3 tuần liền, chỉ để nhắc.
+- "Lịch sử loot": đồ của các tuần. "Changelog": ai nạp, ai sửa gì.
+- GM: lúc đầu chỉ GM thấy tab, bấm "Bật cho guild" trong tab để mọi người cùng thấy. Tắt lại: ô tick cuối trang "Luật raid".
+- GM / Officer: addon của leader và officer có mặt trong raid tự ghi người có mặt và đồ rơi, chưa gửi cho ai. Bấm "Nạp thông tin", xem lại
+  danh sách, chọn người thắng và loại (Mainspec / Offspec / không ai khác cần) cho từng món rồi nạp: cả guild nhận được. Sửa tuần đã nạp: cây bút.
+  Chép / dán: chuyển một tuần dạng chữ sang máy khác.
 
 LỊCH SỬ
 - Addon của leader (mỗi team một leader) ghi lại ai có mặt trong nhóm raid (mỗi phút một lần, chỉ khi nhóm đang ở

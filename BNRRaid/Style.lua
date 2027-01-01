@@ -716,6 +716,17 @@ function Style:window(name, title, width, height, portrait)
     return frame
 end
 
+-- No round portrait and no title text (the main window, its logo is there instead): the game's own frame with a plain corner
+function Style:plainTop(frame)
+    if frame.modern and ButtonFrameTemplate_HidePortrait then
+        pcall(ButtonFrameTemplate_HidePortrait, frame)
+    end
+    if frame.portraitFrame then
+        frame.portraitFrame:Hide()
+    end
+    frame.title:Hide()
+end
+
 -- Faint Blades N Roses emblem behind a window's content
 function Style:watermark(parent, size, alpha)
     local mark = parent:CreateTexture(nil, "BACKGROUND", nil, 1)

@@ -36,6 +36,12 @@ local function getItemInfo(item)
 end
 BNR.getItemInfo = getItemInfo
 
+-- the link of an item known by its name only: the game knows those it has seen since it was started
+function BNR.itemLinkNamed(name)
+    local ok, found, link = pcall(rawItemInfo, name)
+    return ok and found == name and link or nil
+end
+
 ---------------------------------------------------------------------------
 -- GearScore: the same formula as the "GearScore (Forever)" addon most players use
 -- (GearScoreLite / TacoTip), so BNR RTR shows the same number they see there.

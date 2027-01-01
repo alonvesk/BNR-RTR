@@ -1,5 +1,20 @@
 # Blades and Roses Ready to Raid (BNR RTR) - Changelog
 
+## 1.2.5
+- **New: the tab "Big Raids"** beside "Raid Calendar" (two tabs on the window's top edge), for 40-player raids, Onyxia's Lair first: week by week who was
+  there when the boss died, who won what, and everyone's score -1 / +0 / +1 (before, this week, next week). Find a name, "Everyone" or
+  only "Me", "Show all", loot history, raid rules and a changelog that shows every correction.
+- Big Raids, GM and officers: the addon of the raid leader and of the officers in the raid notes who is there at the kill and what dropped. Go over it,
+  say what each item was won for (Mainspec, Offspec, nobody else wanted it), then load it: it goes to the whole guild. A week can be
+  corrected or removed, or copied and pasted as text.
+- Big Raids is off at first: only the guild master sees the tab, and turns it on for the guild with a button in it. The scores follow the rules of Blades N Roses.
+- The main window has the guild's logo on its title bar (drawn by GM Leonheart) instead of the round badge and the title text.
+- Sign-up list: who is "Signed up" is now listed in the order they signed up, the first at the top. New gear, another spec or a note
+  doesn't change the place; cancelling and signing up again does. The other states stay sorted by role and GS. (Players still on an
+  older version: the earliest time your addon knows.)
+- Fixed: whoever went into a dungeon or a fight while catching up was reported to the officers as "parts lost". Now nothing is
+  reported; the addon asks again once they are out.
+
 ## 1.2.4
 - Fixed: "came" in the raid history counted the leader's raid group wherever it was. With two raids planned at the same time, the
   group of one was noted for the other too, and the people of the other team as "Didn't come". Only the time in the raid's own dungeon

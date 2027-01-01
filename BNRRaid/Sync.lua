@@ -474,6 +474,20 @@ local function heardMyself(message)
     end
 end
 
+-- (31 Dec, the guild's reports of 30 Dec: 13 "parts lost" in one evening, six within 16 seconds while two teams were raiding)
+-- The rest of the answer didn't come because I went into a dungeon or a fight, or the game hid messages meanwhile: no
+-- trouble. Asked again once I am free (checkFree, Core.lua), still at most every 2 minutes.
+local function heldBack()
+    endAsk()
+    BNR.lastSync.way, BNR.lastSync.why = "none", "busy"
+    BNR.missedComm = true
+    BNR:schedule("CATCHUP", math.max(5, 121 - (BNR:now() - (BNR.lastCatchUp or 0))), function()
+        if BNR.missedComm and not ask and not BNR:isBusy() then
+            BNR:catchUp()
+        end
+    end)
+end
+
 -- too long without a new part: ask for the lost ones (twice), then the old way
 local function partsLate()
     local best, name, lost
@@ -489,6 +503,9 @@ local function partsLate()
         end
     end
     if not best or ask.again >= 2 then
+        if BNR:isBusy() or BNR.missedComm then
+            return heldBack()
+        end
         return oldWay("parts lost")
     end
     ask.again = ask.again + 1
